@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Моя первая игра — страница игры</title>
+<meta name="description" content="Страница игры: описание и кнопка «Скачать игру». Текст на странице легко заменить на свой.">
+<meta name="color-scheme" content="dark">
+<style>
+  :root{
+    --ink:#110f2a;
+    --ink-2:#191641;
+    --ink-3:#241f5c;
+    --cream:#f8f2e4;
+    --text:#e9e4f5;
+    --muted:#c4bedf;
+    --coral:#ff6b4a;
+    --coral-deep:#b93a20;
+    --sun:#ffd166;
+    --mint:#7ce8c5;
+    --violet:#8f86f5;
+    --line:rgba(248,242,228,.14);
+    --wrap:1120px;
+    --pad:clamp(20px,4vw,40px);
+    --mono:"Cascadia Mono","Consolas","SFMono-Regular",Menlo,monospace;
+  }
+  *,*::before,*::after{box-sizing:border-box}
+  [hidden]{display:none !important}
+  html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+  html,body{overflow-x:clip}
+  body{
+    margin:0;
+    font-family:"Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;
+    background:#0d0b20;
+    color:var(--cream);
+    line-height:1.5;
+  }
+  ::selection{background:var(--sun);color:#181433}
+  .wrap{width:min(100% - 2 * var(--pad), var(--wrap));margin-inline:auto}
+  section[id]{scroll-margin-top:76px}
+
+  /* ── Верхняя панель ─────────────────────────────── */
+  .topbar{position:sticky;top:0;z-index:20;background:rgba(17,15,42,.8);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+  .topbar-inner{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:64px;padding:10px 0}
+  .brand{display:inline-flex;align-items:center;gap:10px;color:var(--cream);text-decoration:none;font-weight:800;font-size:1.02rem;letter-spacing:-.01em;min-width:0}
+  .brand svg{flex:none;color:var(--coral)}
+  #brandTitle{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:30ch}
+  .topnav{display:flex;gap:clamp(12px,2.4vw,28px);font-size:.95rem;flex:none}
+  .topnav a{color:var(--muted);text-decoration:none;padding:6px 2px;border-bottom:2px solid transparent;transition:color .15s,border-color .15s}
+  .topnav a:hover{color:var(--cream);border-color:var(--coral)}
+
+  /* ── Первый экран ───────────────────────────────── */
+  .hero{position:relative;background:linear-gradient(180deg,#1a1650 0%,#14113a 52%,#0d0b20 100%)}
+  .hero::before{
+    content:"";position:absolute;inset:0;pointer-events:none;
+    background:
+      radial-gradient(900px 520px at 84% -8%, rgba(143,134,245,.42), transparent 62%),
+      radial-gradient(700px 420px at -6% 34%, rgba(255,107,74,.17), transparent 60%),
+      radial-gradient(2px 2px at 8% 22%, rgba(248,242,228,.9) 50%, transparent 52%),
+      radial-gradient(1.5px 1.5px at 23% 62%, rgba(248,242,228,.6) 50%, transparent 52%),
+      radial-gradient(2px 2px at 38% 14%, rgba(255,209,102,.9) 50%, transparent 52%),
+      radial-gradient(1.5px 1.5px at 55% 8%, rgba(248,242,228,.7) 50%, transparent 52%),
+      radial-gradient(2px 2px at 64% 44%, rgba(124,232,197,.75) 50%, transparent 52%),
+      radial-gradient(1.5px 1.5px at 91% 72%, rgba(248,242,228,.6) 50%, transparent 52%),
+      radial-gradient(2px 2px at 78% 88%, rgba(255,209,102,.7) 50%, transparent 52%),
+      radial-gradient(1.5px 1.5px at 46% 86%, rgba(248,242,228,.5) 50%, transparent 52%),
+      radial-gradient(2px 2px at 4% 88%, rgba(143,134,245,.8) 50%, transparent 52%),
+      radial-gradient(1.5px 1.5px at 97% 34%, rgba(248,242,228,.65) 50%, transparent 52%);
+  }
+  .hero-grid{
+    position:relative;
+    display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,.88fr);
+    gap:clamp(24px,5vw,64px);align-items:center;
+    padding:clamp(44px,7vw,88px) 0 clamp(56px,7vw,92px);
+  }
+  .kicker{
+    display:inline-flex;align-items:center;gap:8px;margin:0 0 22px;
+    padding:7px 14px;border-radius:999px;
+    background:rgba(143,134,245,.15);border:1px solid rgba(143,134,245,.38);
+    color:#d6d0f3;font-size:.82rem;line-height:1.35;
+  }
+  .kicker svg{flex:none;color:var(--sun)}
+  .game-title{
+    margin:0;font-size:clamp(2.7rem,7.4vw,5.6rem);line-height:.96;letter-spacing:-.035em;
+    font-weight:900;text-wrap:balance;overflow-wrap:anywhere;
+    text-shadow:.055em .055em 0 var(--coral-deep);
+    padding:2px 4px;margin-left:-4px;
+  }
+  .tagline{
+    font-size:clamp(1.08rem,1.7vw,1.3rem);line-height:1.5;color:#dcd6f2;
+    max-width:44ch;margin:22px 0 0 -4px;padding:2px 4px;
+  }
+  .meta{list-style:none;display:flex;flex-wrap:wrap;gap:10px;padding:0;margin:26px 0 0}
+  .meta li{display:inline-flex;align-items:center;gap:8px;padding:5px 14px;border:1px solid var(--line);border-radius:999px;background:rgba(248,242,228,.04);font-family:var(--mono);font-size:.8rem;line-height:1.5}
+  .meta-k{color:#a79fff}
+  .cta-row{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:32px}
+
+  .btn{
+    display:inline-flex;align-items:center;justify-content:center;gap:10px;
+    min-height:56px;padding:0 28px;border-radius:16px;border:0;
+    font:inherit;font-size:1.06rem;font-weight:800;letter-spacing:-.01em;
+    cursor:pointer;text-decoration:none;
+    transition:transform .12s ease,box-shadow .12s ease,background-color .15s,border-color .15s;
+    user-select:none;-webkit-tap-highlight-color:transparent;
+  }
+  .btn svg{flex:none}
+  .btn-primary{background:var(--coral);color:#1c0c08;box-shadow:0 6px 0 var(--coral-deep),0 16px 34px rgba(255,107,74,.25)}
+  .btn-primary:hover{transform:translateY(-2px);box-shadow:0 8px 0 var(--coral-deep),0 20px 38px rgba(255,107,74,.32)}
+  .btn-primary:active{transform:translateY(4px);box-shadow:0 2px 0 var(--coral-deep)}
+  .btn-ghost{background:transparent;color:var(--cream);border:1.5px solid rgba(248,242,228,.28)}
+  .btn-ghost:hover{border-color:var(--cream);background:rgba(248,242,228,.06)}
+  .btn:focus-visible,.btn-link:focus-visible,.topnav a:focus-visible,.steps a:focus-visible,.panel a:focus-visible,.brand:focus-visible,a:focus-visible{outline:2.5px solid var(--sun);outline-offset:3px}
+  .cta-foot{margin-top:18px;display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px}
+  .cta-note{margin:0;font-size:.93rem;color:var(--muted);max-width:46ch;overflow-wrap:anywhere}
+
+  .panel{
+    margin-top:22px;padding:22px 22px 18px;max-width:580px;
+    background:linear-gradient(180deg,rgba(143,134,245,.2),rgba(143,134,245,.07));
+    border:1px solid rgba(143,134,245,.5);border-radius:20px;
+    box-shadow:0 18px 40px rgba(5,4,20,.35);
+    animation:panelIn .22s ease-out;
+  }
+  @keyframes panelIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+  .panel-title{margin:0 0 6px;font-weight:800;font-size:1.05rem}
+  .panel-text{margin:0;font-size:.95rem;color:#d9d3ee;line-height:1.55}
+  .panel-text a{color:var(--sun)}
+  #linkForm{margin-top:14px}
+  #linkForm label{display:block;font-size:.86rem;font-weight:700;color:#d9d3ee;margin-bottom:7px}
+  .link-row{display:flex;gap:8px}
+  .link-row input{
+    flex:1 1 auto;min-width:0;height:48px;padding:0 14px;border-radius:12px;
+    border:1.5px solid rgba(248,242,228,.28);background:rgba(10,8,26,.72);
+    color:var(--cream);font:inherit;font-size:.95rem;
+  }
+  .link-row input::placeholder{color:rgba(248,242,228,.42)}
+  .link-row input:focus{outline:none;border-color:var(--sun);box-shadow:0 0 0 3px rgba(255,209,102,.22)}
+  .link-row input[aria-invalid="true"]{border-color:#ff9c86;box-shadow:0 0 0 3px rgba(255,107,74,.22)}
+  .link-row .btn{min-height:48px;padding:0 20px;font-size:.95rem;border-radius:12px;flex:none}
+  .field-error{margin:9px 0 0;font-size:.88rem;color:#ffb9a8;font-weight:600;line-height:1.45}
+  .field-success{margin:10px 0 0;font-size:.9rem;color:var(--mint);font-weight:700;line-height:1.45}
+  .field-hint{margin:9px 0 0;font-size:.82rem;color:var(--muted);line-height:1.45}
+  .panel-actions{display:flex;gap:18px;margin-top:12px}
+  .btn-link{background:none;border:0;padding:4px 0;font:inherit;font-size:.9rem;font-weight:700;color:var(--sun);cursor:pointer;text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:4px}
+  .btn-link:hover{color:var(--cream)}
+
+  /* ── Картридж ───────────────────────────────────── */
+  .hero-art{position:relative;display:flex;justify-content:center;align-items:center}
+  .art-stage{position:relative;padding:24px 22px 32px}
+  .cartridge{
+    position:relative;width:clamp(224px,24vw,292px);
+    background:linear-gradient(155deg,#4a41bd 0%,#2c2580 48%,#1e1960 100%);
+    border-radius:22px 22px 24px 24px;padding:22px 20px 24px;
+    box-shadow:16px 16px 0 var(--coral-deep),0 34px 60px rgba(3,2,14,.55);
+    transform:rotate(4deg);
+  }
+  .cart-ribs{display:flex;justify-content:center;gap:7px;margin-bottom:16px}
+  .cart-ribs i{display:block;width:11px;height:40px;border-radius:5px;background:linear-gradient(180deg,#100d36,#1d1856);box-shadow:inset 0 2px 3px rgba(0,0,0,.5),0 1px 0 rgba(255,255,255,.08)}
+  .cart-label{position:relative;background:var(--cream);color:#181433;border-radius:12px;padding:18px 16px 16px;min-height:198px;display:flex;flex-direction:column;overflow:hidden;box-shadow:inset 0 -5px 0 rgba(24,20,51,.12)}
+  .cart-stripe{position:absolute;left:0;right:0;top:0;height:10px;background:repeating-linear-gradient(-45deg,var(--coral) 0 12px,var(--sun) 12px 24px)}
+  .cart-body{position:relative;z-index:1;display:flex;flex-direction:column;flex:1;padding-top:8px}
+  .cart-tag{font-family:var(--mono);font-size:.68rem;font-weight:700;color:#b93a20;letter-spacing:.04em;margin-bottom:10px}
+  .cart-title{font-size:clamp(1.3rem,1.8vw,1.62rem);line-height:1.04;font-weight:900;letter-spacing:-.02em;overflow-wrap:anywhere;text-wrap:balance}
+  .cart-meta{margin-top:auto;padding-top:18px;padding-right:38px;font-family:var(--mono);font-size:.74rem;color:#5b548c}
+  .cart-sun{position:absolute;right:-26px;bottom:-30px;width:110px;height:110px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#ffe08a,var(--sun) 60%,#f0a92e);opacity:.92}
+  .art-badge{
+    position:absolute;top:-2px;right:-4px;width:86px;height:86px;border-radius:50%;
+    background:var(--sun);color:#1a1533;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    font-weight:900;line-height:1;transform:rotate(11deg);
+    box-shadow:0 6px 0 #c98f1f,0 14px 26px rgba(0,0,0,.35);z-index:2;
+  }
+  .art-badge strong{font-size:1.5rem;letter-spacing:-.03em}
+  .art-badge span{font-size:.62rem;font-weight:700;margin-top:4px}
+  .spark{position:absolute;width:14px;height:14px;background:var(--sun);clip-path:polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%);animation:twinkle 3.6s ease-in-out infinite alternate;pointer-events:none}
+  .spark.s1{top:8%;left:-2%;background:var(--sun)}
+  .spark.s2{bottom:10%;left:-6%;width:18px;height:18px;background:var(--mint);animation-delay:-1.4s}
+  .spark.s3{top:16%;right:-8%;width:12px;height:12px;background:var(--coral);animation-delay:-2.3s}
+  .spark.s4{bottom:0;right:12%;width:10px;height:10px;background:var(--violet);animation-delay:-.7s}
+  @keyframes twinkle{from{opacity:.35;transform:scale(.8) rotate(0)}to{opacity:1;transform:scale(1.1) rotate(20deg)}}
+
+  /* ── Редактируемые поля ─────────────────────────── */
+  [contenteditable]{outline:none;border-radius:8px;cursor:text;transition:background-color .15s,box-shadow .15s}
+  [contenteditable]:hover{background:rgba(255,209,102,.10);box-shadow:0 0 0 2px rgba(255,209,102,.2)}
+  [contenteditable]:focus{background:rgba(255,209,102,.12);box-shadow:0 0 0 2px var(--sun)}
+  .game-title[contenteditable]:hover{background:rgba(255,209,102,.08)}
+  .game-title[contenteditable]:focus{background:rgba(255,209,102,.1)}
+
+  /* ── Об игре ────────────────────────────────────── */
+  .section{padding:clamp(56px,7vw,88px) 0}
+  .about{border-top:1px solid var(--line);background:linear-gradient(180deg,#0e0c24,#0d0b20)}
+  h2{margin:0;font-size:clamp(1.9rem,3.8vw,2.75rem);line-height:1.08;letter-spacing:-.025em;font-weight:900;text-wrap:balance}
+  .section-lead{margin:14px 0 0 -4px;padding:2px 4px;font-size:1.06rem;line-height:1.55;color:var(--muted);max-width:58ch}
+  .about-text{margin:26px 0 0 -4px;padding:2px 4px;font-size:clamp(1.08rem,1.5vw,1.22rem);line-height:1.68;color:var(--text);max-width:66ch}
+  .features{list-style:none;margin:clamp(32px,4vw,48px) 0 0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid var(--line)}
+  .feature{padding:26px 28px 6px 0;min-width:0}
+  .feature + .feature{border-left:1px solid var(--line);padding-left:28px}
+  .feature:last-child{padding-right:0}
+  .feature-icon{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;margin-bottom:16px}
+  .feature:nth-child(1) .feature-icon{background:rgba(255,107,74,.16);color:var(--coral)}
+  .feature:nth-child(2) .feature-icon{background:rgba(255,209,102,.14);color:var(--sun)}
+  .feature:nth-child(3) .feature-icon{background:rgba(124,232,197,.13);color:var(--mint)}
+  .feature h3{margin:0 0 8px -4px;padding:2px 4px;font-size:1.16rem;font-weight:800;letter-spacing:-.01em}
+  .feature p{margin:0 0 0 -4px;padding:2px 4px;color:var(--muted);line-height:1.58;font-size:.98rem}
+
+  /* ── Как поделиться ─────────────────────────────── */
+  .share{
+    border-top:1px solid var(--line);padding:clamp(56px,7vw,88px) 0 clamp(60px,7vw,90px);
+    background:
+      radial-gradient(760px 340px at 88% 0%, rgba(124,232,197,.12), transparent 70%),
+      radial-gradient(600px 300px at 0% 100%, rgba(143,134,245,.16), transparent 70%),
+      #12102e;
+  }
+  .callout{
+    margin:24px 0 0;max-width:740px;padding:16px 20px;border-left:3px solid var(--sun);
+    border-radius:0 14px 14px 0;background:rgba(255,209,102,.08);
+    color:#e6e0f7;font-size:1.02rem;line-height:1.6;
+  }
+  .steps{list-style:none;counter-reset:step;margin:clamp(34px,4vw,48px) 0 0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(20px,3vw,36px)}
+  .steps li{counter-increment:step;position:relative;min-width:0;border-top:2px solid rgba(248,242,228,.2);padding-top:20px}
+  .steps li::before{content:"Шаг " counter(step);display:inline-block;font-family:var(--mono);font-size:.78rem;font-weight:700;color:var(--coral);background:rgba(255,107,74,.15);padding:3px 10px;border-radius:999px;margin-bottom:14px}
+  .steps h3{margin:0 0 8px;font-size:1.17rem;font-weight:800;letter-spacing:-.01em;line-height:1.25}
+  .steps p{margin:0;color:var(--muted);font-size:.98rem;line-height:1.6}
+  .steps a{display:inline-flex;align-items:center;gap:6px;margin-top:12px;color:var(--sun);font-weight:700;font-size:.95rem;text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:4px}
+  .steps a:hover{color:var(--cream)}
+  .steps code{font-family:var(--mono);font-size:.86em;background:rgba(248,242,228,.09);padding:2px 6px;border-radius:6px;color:var(--cream);overflow-wrap:anywhere}
+
+  /* ── Подвал ─────────────────────────────────────── */
+  .site-footer{border-top:1px solid var(--line);background:#0b0919;color:var(--muted);font-size:.88rem}
+  .footer-inner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 24px;padding:24px 0 34px}
+  .footer-inner p{margin:0;max-width:70ch;line-height:1.5}
+  .footer-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px 22px}
+  .export-status{flex-basis:100%;color:var(--mint);font-weight:600}
+
+  /* ── Адаптивность ───────────────────────────────── */
+  @media (max-width:900px){
+    .hero-grid{grid-template-columns:1fr;gap:34px}
+    .hero-art{padding-top:6px}
+  }
+  @media (max-width:820px){
+    .features{grid-template-columns:1fr}
+    .feature{padding:22px 0}
+    .feature + .feature{border-left:0;border-top:1px solid var(--line);padding-left:0}
+    .feature:last-child{padding-bottom:0}
+    .steps{grid-template-columns:1fr;gap:26px}
+  }
+  @media (max-width:720px){
+    .topbar{position:static}
+    #brandTitle{display:none}
+    .topnav{font-size:.88rem;gap:14px}
+    .hero-grid{padding-top:34px}
+  }
+  @media (max-width:520px){
+    .cta-row{flex-direction:column;align-items:stretch}
+    .cta-row .btn{width:100%}
+    .link-row{flex-direction:column}
+    .link-row .btn{width:100%}
+    .meta li{font-size:.76rem}
+    .art-badge{width:74px;height:74px;right:-2px}
+    .art-badge strong{font-size:1.3rem}
+    .art-badge span{font-size:.58rem}
+  }
+  @media (prefers-reduced-motion:reduce){
+    html{scroll-behavior:auto}
+    *,*::before,*::after{animation:none !important;transition:none !important}
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <a class="brand" href="#top" aria-label="Страница игры — наверх">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="3" fill="currentColor"/><rect x="7" y="7" width="10" height="7" rx="1.5" fill="#110f2a"/><rect x="8" y="16.5" width="8" height="2" rx="1" fill="#110f2a"/></svg>
+      <span id="brandTitle" data-sync="title">Моя первая игра</span>
+    </a>
+    <nav class="topnav" aria-label="Разделы страницы">
+      <a href="#about">Об игре</a>
+      <a href="#download">Скачать</a>
+      <a href="#share">Как поделиться</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+
+  <section class="hero" id="download" aria-labelledby="gameTitle">
+    <div class="wrap hero-grid">
+      <div class="hero-copy">
+        <p class="kicker">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+          <span>Шаблон страницы: нажми на любой текст и печатай — правки сохранятся в этом браузере</span>
+        </p>
+
+        <h1 class="game-title" id="gameTitle" data-field="title" contenteditable="true" spellcheck="false" title="Нажми, чтобы изменить название">Моя первая игра</h1>
+
+        <p class="tagline" data-field="tagline" contenteditable="true" spellcheck="false" title="Нажми, чтобы изменить подзаголовок">Коротко расскажи, о чём игра и почему в неё стоит сыграть.</p>
+
+        <ul class="meta" aria-label="Сведения об игре">
+          <li><span class="meta-k">Жанр</span><span data-field="genre" contenteditable="true" spellcheck="false" title="Нажми, чтобы изменить жанр">приключение</span></li>
+          <li><span class="meta-k">Платформа</span><span data-field="platform" contenteditable="true" spellcheck="false" title="Нажми, чтобы изменить платформу">Windows</span></li>
+          <li><span class="meta-k">Версия</span><span data-field="version" contenteditable="true" spellcheck="false" title="Нажми, чтобы изменить версию">0.1</span></li>
+        </ul>
+
+        <div class="cta-row">
+          <button id="downloadBtn" class="btn btn-primary" type="button" aria-expanded="false" aria-controls="downloadPanel">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg>
+            Скачать игру
+          </button>
+          <a id="downloadLink" class="btn btn-primary" href="#" hidden>
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg>
+            Скачать игру
+          </a>
+          <a class="btn btn-ghost" href="#about">Об игре</a>
+        </div>
+        <div class="cta-foot">
+          <p class="cta-note" id="ctaNote">Кнопка пока не привязана к файлу: нажми на неё, чтобы вставить ссылку.</p>
+          <button type="button" id="editLinkBtn" class="btn-link" aria-expanded="false" aria-controls="downloadPanel" hidden>Изменить ссылку</button>
+        </div>
+
+        <div id="downloadPanel" class="panel" hidden>
+          <p class="panel-title" id="panelLabel">Куда вести кнопку «Скачать игру»?</p>
+          <p class="panel-text">Пока ссылки нет, поэтому скачать игру отсюда нельзя. Загрузи файл игры на бесплатную площадку (например, <a href="https://itch.io" target="_blank" rel="noopener">itch.io</a>), скопируй ссылку на страницу игры и вставь её сюда — кнопка сразу заработает.</p>
+          <form id="linkForm" novalidate>
+            <label for="linkInput">Ссылка на игру или файл</label>
+            <div class="link-row">
+              <input id="linkInput" name="link" type="url" inputmode="url" autocomplete="url" placeholder="https://vash-nik.itch.io/igra" aria-describedby="linkError linkSuccess linkHint" title="Вставь ссылку на игру">
+              <button class="btn btn-primary" type="submit">Сохранить</button>
+            </div>
+            <p id="linkError" class="field-error" role="alert" hidden></p>
+            <p id="linkSuccess" class="field-success" role="status" hidden></p>
+            <p id="linkHint" class="field-hint">Подойдёт ссылка на страницу игры на itch.io, на файл в облаке или на этот же сайт после публикации.</p>
+          </form>
+          <div class="panel-actions">
+            <button type="button" id="removeLink" class="btn-link" hidden>Убрать ссылку</button>
+            <button type="button" id="closePanel" class="btn-link">Свернуть</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="hero-art" aria-hidden="true">
+        <div class="art-stage">
+          <span class="spark s1"></span>
+          <span class="spark s2"></span>
+          <span class="spark s3"></span>
+          <span class="spark s4"></span>
+          <div class="cartridge">
+            <div class="cart-ribs"><i></i><i></i><i></i><i></i><i></i></div>
+            <div class="cart-label">
+              <span class="cart-stripe"></span>
+              <div class="cart-body">
+                <span class="cart-tag">картридж с игрой</span>
+                <strong class="cart-title" id="cartridgeTitle" data-sync="title">Моя первая игра</strong>
+                <span class="cart-meta"><span id="cartridgeGenre" data-sync="genre">приключение</span> · <span id="cartridgePlatform" data-sync="platform">Windows</span></span>
+              </div>
+              <span class="cart-sun"></span>
+            </div>
+          </div>
+          <div class="art-badge"><strong>0 ₽</strong><span>скачать</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section about" id="about" aria-labelledby="aboutTitle">
+    <div class="wrap">
+      <h2 id="aboutTitle">Об игре</h2>
+      <p class="section-lead" data-field="lead" contenteditable="true" spellcheck="false" title="Нажми, чтобы изменить подводку">Это пример — замени его своим текстом: расскажи, во что играет человек, что ему нужно делать и сколько времени займёт одна партия.</p>
+      <p class="about-text" data-field="about" contenteditable="true" spellcheck="false" title="Нажми, чтобы изменить описание">Здесь будет рассказ о твоей игре: кто главный герой, что нужно делать и почему это интересно. Напиши пару предложений своими словами — этого достаточно, чтобы друзья поняли, во что они будут играть.</p>
+
+      <ul class="features">
+        <li class="feature">
+          <span class="feature-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/></svg></span>
+          <h3 data-field="f1t" contenteditable="true" spellcheck="false" title="Нажми, чтобы изменить заголовок">Короткие партии</h3>
+          <p data-field="f1d" contenteditable="true" spellcheck="false" title="Нажми, чтобы изменить текст">Одна партия занимает несколько минут — удобно играть в перерыве. Замени это описание на то, что важно в твоей игре.</p>
+        </li>
+        <li class="feature">
+          <span class="feature-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2L12 3Z"/></svg></span>
+          <h3 data-field="f2t" contenteditable="true" spellcheck="false" title="Нажми, чтобы изменить заголовок">Твой стиль</h3>
+          <p data-field="f2d" contenteditable="true" spellcheck="false" title="Нажми, чтобы изменить текст">Расскажи, чем твоя игра отличается от других: необычная идея, любимый жанр или собственные правила.</p>
+        </li>
+        <li class="feature">
+          <span class="feature-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 8.5v7l6-3.5-6-3.5Z" fill="currentColor"/></svg></span>
+          <h3 data-field="f3t" contenteditable="true" spellcheck="false" title="Нажми, чтобы изменить заголовок">Легко начать</h3>
+          <p data-field="f3d" contenteditable="true" spellcheck="false" title="Нажми, чтобы изменить текст">Опиши, что нужно, чтобы начать играть: скачать файл, запустить и сразу в бой — без регистрации и оплаты.</p>
+        </li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="share" id="share" aria-labelledby="shareTitle">
+    <div class="wrap">
+      <h2 id="shareTitle">Как поделиться игрой с друзьями</h2>
+      <p class="callout">Эта страница пока лежит только на твоём компьютере: по ссылке друзья её не откроют, а сам файл игры она не хранит. Чтобы друзья перешли по ссылке и скачали игру, сделай три шага — все они бесплатные.</p>
+
+      <ol class="steps">
+        <li>
+          <h3>Выложи файл игры на itch.io</h3>
+          <p>itch.io — бесплатная площадка для инди-игр: регистрируешься, создаёшь страницу игры и загружаешь файл. Взнос платить не нужно.</p>
+          <a href="https://itch.io" target="_blank" rel="noopener">Открыть itch.io <span aria-hidden="true">↗</span></a>
+        </li>
+        <li>
+          <h3>Вставь ссылку в кнопку «Скачать игру»</h3>
+          <p>Нажми на кнопку «Скачать игру» вверху страницы и вставь ссылку на страницу игры. Кнопка сразу станет рабочей и будет вести друзей прямо к файлу.</p>
+        </li>
+        <li>
+          <h3>Опубликуй этот файл в интернете</h3>
+          <p>Чтобы у страницы появилась своя ссылка, выложи файл <code>index.html</code> на бесплатный хостинг, например GitHub Pages, и отправь друзьям получившийся адрес.</p>
+          <a href="https://pages.github.com" target="_blank" rel="noopener">Открыть GitHub Pages <span aria-hidden="true">↗</span></a>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+</main>
+
+<footer class="site-footer">
+  <div class="wrap footer-inner">
+    <p id="storageNote">Правки сохраняются только в этом браузере — на других устройствах страница останется с текстом-примером.</p>
+    <div class="footer-actions">
+      <button type="button" id="exportBtn" class="btn-link">Скачать страницу с правками</button>
+      <button type="button" id="resetBtn" class="btn-link">Вернуть текст-пример</button>
+    </div>
+    <p id="exportStatus" class="export-status" role="status" hidden></p>
+  </div>
+</footer>
+
+<script>
+(function () {
+  'use strict';
+
+  var KEY = 'multitool-game-page-v1';
+  var NOTE_EMPTY = 'Кнопка пока не привязана к файлу: нажми на неё, чтобы вставить ссылку.';
+
+  var downloadBtn = document.getElementById('downloadBtn');
+  var downloadLink = document.getElementById('downloadLink');
+  var downloadPanel = document.getElementById('downloadPanel');
+  var linkForm = document.getElementById('linkForm');
+  var linkInput = document.getElementById('linkInput');
+  var linkError = document.getElementById('linkError');
+  var linkSuccess = document.getElementById('linkSuccess');
+  var ctaNote = document.getElementById('ctaNote');
+  var removeLinkBtn = document.getElementById('removeLink');
+  var closePanelBtn = document.getElementById('closePanel');
+  var editLinkBtn = document.getElementById('editLinkBtn');
+  var resetBtn = document.getElementById('resetBtn');
+  var exportBtn = document.getElementById('exportBtn');
+  var exportStatus = document.getElementById('exportStatus');
+  var storageNote = document.getElementById('storageNote');
+
+  var fieldEls = {};
+  var defaults = {};
+  var lastGood = {};
+
+  Array.prototype.forEach.call(document.querySelectorAll('[data-field]'), function (el) {
+    var name = el.getAttribute('data-field');
+    fieldEls[name] = el;
+    defaults[name] = el.textContent.replace(/\s+/g, ' ').trim();
+    lastGood[name] = defaults[name];
+    el.textContent = defaults[name];
+  });
+
+  var storageOk = true;
+  try {
+    localStorage.setItem(KEY + '-probe', '1');
+    localStorage.removeItem(KEY + '-probe');
+  } catch (e) { storageOk = false; }
+
+  function parseLink(raw) {
+    var s = String(raw == null ? '' : raw).trim();
+    if (!s) return { ok: false, message: 'Вставь ссылку на игру — например, https://vash-nik.itch.io/igra' };
+    if (/\s/.test(s)) return { ok: false, message: 'В ссылке не должно быть пробелов. Скопируй её целиком из адресной строки.' };
+    var candidate = s;
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(candidate) && /^[^\s/:]+\.[^\s/]+/.test(candidate)) {
+      candidate = 'https://' + candidate;
+    }
+    var u = null;
+    try { u = new URL(candidate); } catch (e) { u = null; }
+    if (!u) return { ok: false, message: 'Не похоже на ссылку. Нужен адрес вида https://vash-nik.itch.io/igra' };
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') {
+      return { ok: false, message: 'Подойдёт только обычная ссылка, которая начинается с https://' };
+    }
+    if (!u.hostname || (u.hostname.indexOf('.') === -1 && u.hostname !== 'localhost')) {
+      return { ok: false, message: 'В ссылке не хватает адреса сайта. Проверь её, пожалуйста.' };
+    }
+    return { ok: true, url: u.href, host: u.hostname };
+  }
+
+  var state = { fields: {}, link: '' };
+
+  if (storageOk) {
+    try {
+      var raw = JSON.parse(localStorage.getItem(KEY) || 'null');
+      if (raw && typeof raw === 'object') {
+        if (raw.fields && typeof raw.fields === 'object') {
+          Object.keys(raw.fields).forEach(function (k) {
+            if (!Object.prototype.hasOwnProperty.call(defaults, k)) return;
+            if (typeof raw.fields[k] !== 'string') return;
+            var v = raw.fields[k].replace(/\s+/g, ' ').trim();
+            if (v) {
+              state.fields[k] = v;
+              lastGood[k] = v;
+              fieldEls[k].textContent = v;
+            }
+          });
+        }
+        if (typeof raw.link === 'string') {
+          var stored = parseLink(raw.link);
+          if (stored.ok) state.link = stored.url;
+        }
+      }
+    } catch (e) { /* сохранённые данные повреждены — остаёмся на тексте-примере */ }
+  }
+
+  function save() {
+    if (!storageOk) return;
+    try { localStorage.setItem(KEY, JSON.stringify(state)); }
+    catch (e) { storageOk = false; updateStorageNote(); }
+  }
+
+  function updateStorageNote() {
+    if (storageOk) {
+      storageNote.textContent = 'Правки сохраняются только в этом браузере — на других устройствах страница останется с текстом-примером.';
+    } else {
+      storageNote.textContent = 'В этом окне правки не сохраняются после перезагрузки — открой файл в браузере, чтобы они запомнились.';
+    }
+  }
+
+  function textOf(name) {
+    var el = fieldEls[name];
+    if (!el) return '';
+    return (el.textContent || '').replace(/\s+/g, ' ').trim();
+  }
+
+  function setSync(attr, value) {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-sync="' + attr + '"]'), function (node) {
+      node.textContent = value;
+    });
+  }
+
+  function sync(name) {
+    if (name === 'title') {
+      var title = textOf('title') || defaults.title;
+      setSync('title', title);
+      document.title = title + ' — страница игры';
+    }
+    if (name === 'genre' || name === 'platform') {
+      setSync('genre', textOf('genre') || defaults.genre);
+      setSync('platform', textOf('platform') || defaults.platform);
+    }
+  }
+
+  function syncAll() {
+    sync('title');
+    sync('genre');
+  }
+
+  function clearMessages() {
+    linkError.hidden = true;
+    linkError.textContent = '';
+    linkSuccess.hidden = true;
+    linkSuccess.textContent = '';
+    linkInput.removeAttribute('aria-invalid');
+  }
+
+  function renderLink() {
+    if (state.link) {
+      var info = parseLink(state.link);
+      if (info.ok) {
+        downloadLink.href = info.url;
+        downloadLink.setAttribute('aria-label', 'Скачать игру — откроется ' + info.host);
+        downloadLink.hidden = false;
+        downloadBtn.hidden = true;
+        ctaNote.textContent = 'Кнопка ведёт на ' + info.host;
+        removeLinkBtn.hidden = false;
+        editLinkBtn.hidden = false;
+        linkInput.value = info.url;
+        return;
+      }
+      state.link = '';
+    }
+    downloadBtn.hidden = false;
+    downloadLink.hidden = true;
+    downloadLink.removeAttribute('href');
+    downloadLink.removeAttribute('aria-label');
+    ctaNote.textContent = NOTE_EMPTY;
+    removeLinkBtn.hidden = true;
+    editLinkBtn.hidden = true;
+  }
+
+  function setPanel(open) {
+    downloadPanel.hidden = !open;
+    downloadBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    editLinkBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) linkInput.focus();
+  }
+
+  downloadBtn.addEventListener('click', function () {
+    var willOpen = downloadPanel.hidden;
+    if (willOpen) clearMessages();
+    setPanel(willOpen);
+  });
+
+  editLinkBtn.addEventListener('click', function () {
+    var willOpen = downloadPanel.hidden;
+    clearMessages();
+    if (willOpen) linkInput.value = state.link;
+    setPanel(willOpen);
+    if (!willOpen) editLinkBtn.focus();
+  });
+
+  closePanelBtn.addEventListener('click', function () {
+    setPanel(false);
+    if (!downloadBtn.hidden) downloadBtn.focus();
+    else editLinkBtn.focus();
+  });
+
+  linkInput.addEventListener('input', clearMessages);
+
+  linkForm.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var res = parseLink(linkInput.value);
+    if (!res.ok) {
+      linkSuccess.hidden = true;
+      linkSuccess.textContent = '';
+      linkError.textContent = res.message;
+      linkError.hidden = false;
+      linkInput.setAttribute('aria-invalid', 'true');
+      linkInput.focus();
+      return;
+    }
+    linkError.hidden = true;
+    linkError.textContent = '';
+    linkInput.removeAttribute('aria-invalid');
+    state.link = res.url;
+    renderLink();
+    linkSuccess.textContent = 'Готово! Теперь кнопка «Скачать игру» ведёт на ' + res.host + '.';
+    linkSuccess.hidden = false;
+    save();
+  });
+
+  removeLinkBtn.addEventListener('click', function () {
+    state.link = '';
+    linkInput.value = '';
+    clearMessages();
+    renderLink();
+    setPanel(false);
+    save();
+    downloadBtn.focus();
+  });
+
+  resetBtn.addEventListener('click', function () {
+    state = { fields: {}, link: '' };
+    Object.keys(defaults).forEach(function (k) {
+      lastGood[k] = defaults[k];
+      fieldEls[k].textContent = defaults[k];
+    });
+    try { if (storageOk) localStorage.removeItem(KEY); } catch (e) {}
+    linkInput.value = '';
+    clearMessages();
+    renderLink();
+    setPanel(false);
+    syncAll();
+    save();
+  });
+
+  Object.keys(fieldEls).forEach(function (name) {
+    var el = fieldEls[name];
+    var multiline = el.getAttribute('data-multiline') === 'true';
+
+    el.addEventListener('input', function () {
+      state.fields[name] = el.textContent;
+      sync(name);
+      save();
+    });
+
+    el.addEventListener('blur', function () {
+      var clean = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!clean) clean = lastGood[name] || defaults[name];
+      el.textContent = clean;
+      state.fields[name] = clean;
+      lastGood[name] = clean;
+      sync(name);
+      save();
+    });
+
+    el.addEventListener('keydown', function (e) {
+      if (e.isComposing) return;
+      if (e.key === 'Enter' && !multiline) {
+        e.preventDefault();
+        el.blur();
+      } else if (e.key === 'Escape') {
+        el.textContent = lastGood[name] || defaults[name];
+        state.fields[name] = el.textContent;
+        sync(name);
+        save();
+        el.blur();
+      }
+    });
+
+    el.addEventListener('paste', function (e) {
+      var cd = e.clipboardData || window.clipboardData;
+      if (!cd) return;
+      var text = (cd.getData('text/plain') || '').replace(/\s+/g, ' ');
+      e.preventDefault();
+      var inserted = false;
+      try { inserted = document.execCommand('insertText', false, text); } catch (err) { inserted = false; }
+      if (!inserted) {
+        var sel = window.getSelection();
+        if (sel && sel.rangeCount) {
+          var range = sel.getRangeAt(0);
+          range.deleteContents();
+          range.insertNode(document.createTextNode(text));
+          range.collapse(false);
+        }
+      }
+      state.fields[name] = el.textContent;
+      sync(name);
+      save();
+    });
+  });
+
+  function buildExportHtml() {
+    var clone = document.documentElement.cloneNode(true);
+    function q(sel) { return clone.querySelector(sel); }
+
+    Object.keys(fieldEls).forEach(function (name) {
+      var el = q('[data-field="' + name + '"]');
+      if (el) el.textContent = textOf(name) || defaults[name];
+    });
+
+    var title = textOf('title') || defaults.title;
+    var titleEl = q('title');
+    if (titleEl) titleEl.textContent = title + ' — страница игры';
+    Array.prototype.forEach.call(clone.querySelectorAll('[data-sync="title"]'), function (n) { n.textContent = title; });
+    Array.prototype.forEach.call(clone.querySelectorAll('[data-sync="genre"]'), function (n) { n.textContent = textOf('genre') || defaults.genre; });
+    Array.prototype.forEach.call(clone.querySelectorAll('[data-sync="platform"]'), function (n) { n.textContent = textOf('platform') || defaults.platform; });
+
+    var btn = q('#downloadBtn'), link = q('#downloadLink'), panel = q('#downloadPanel');
+    var note = q('#ctaNote'), edit = q('#editLinkBtn'), remove = q('#removeLink');
+    var input = q('#linkInput');
+
+    panel.hidden = true;
+    btn.setAttribute('aria-expanded', 'false');
+    edit.setAttribute('aria-expanded', 'false');
+    input.removeAttribute('aria-invalid');
+    input.setAttribute('value', '');
+    ['#linkError', '#linkSuccess'].forEach(function (sel) {
+      var n = q(sel);
+      if (n) { n.hidden = true; n.textContent = ''; }
+    });
+    var status = q('#exportStatus');
+    if (status) { status.hidden = true; status.textContent = ''; }
+    var resetClone = q('#resetBtn');
+    if (resetClone) resetClone.removeAttribute('aria-expanded');
+
+    var info = state.link ? parseLink(state.link) : null;
+    if (info && info.ok) {
+      link.setAttribute('href', info.url);
+      link.setAttribute('aria-label', 'Скачать игру — откроется ' + info.host);
+      link.hidden = false;
+      btn.hidden = true;
+      note.textContent = 'Кнопка ведёт на ' + info.host;
+      remove.hidden = false;
+      edit.hidden = false;
+    } else {
+      link.removeAttribute('href');
+      link.removeAttribute('aria-label');
+      link.hidden = true;
+      btn.hidden = false;
+      note.textContent = NOTE_EMPTY;
+      remove.hidden = true;
+      edit.hidden = true;
+    }
+    return '<!DOCTYPE html>\n' + clone.outerHTML + '\n';
+  }
+
+  exportBtn.addEventListener('click', function () {
+    exportStatus.hidden = true;
+    exportStatus.textContent = '';
+    try {
+      var html = buildExportHtml();
+      var blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = 'index.html';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+      exportStatus.textContent = 'Файл index.html скачан. Замени им старый файл на GitHub — и правки увидят все.';
+      exportStatus.hidden = false;
+    } catch (e) {
+      exportStatus.textContent = 'Не получилось скачать файл из этого окна — открой страницу в обычном браузере и попробуй ещё раз.';
+      exportStatus.hidden = false;
+    }
+  });
+
+  renderLink();
+  syncAll();
+  updateStorageNote();
+})();
+</script>
+</body>
+</html>
