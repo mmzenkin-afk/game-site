@@ -100,6 +100,11 @@
   .inline-row input{flex:1 1 auto;min-width:0}
   .field-error{margin:9px 0 0;font-size:.88rem;color:#ffb9a8;font-weight:600;line-height:1.45}
   .field-hint{margin:10px 0 0;font-size:.82rem;color:var(--muted);line-height:1.45}
+  input[type="file"]{width:100%;padding:10px 12px;border-radius:12px;border:1.5px dashed rgba(248,242,228,.34);background:rgba(10,8,26,.55);color:var(--text);font:inherit;font-size:.92rem;line-height:1.4}
+  input[type="file"]::file-selector-button{margin-right:12px;padding:8px 14px;border-radius:10px;border:0;background:var(--sun);color:#1a1533;font:inherit;font-weight:800;font-size:.88rem;cursor:pointer}
+  .file-info{margin:10px 0 0;padding:10px 12px;border-radius:10px;background:rgba(124,232,197,.1);border:1px solid rgba(124,232,197,.35);color:#c9f6e6;font-size:.88rem;line-height:1.45;overflow-wrap:anywhere}
+  .file-info.is-error{background:rgba(255,107,74,.12);border-color:rgba(255,107,74,.45);color:#ffc4b5}
+  .card-kind{margin:0;font-family:var(--mono);font-size:.74rem;color:#a79fff;overflow-wrap:anywhere}
 
   .game-stage{position:relative;max-width:720px;border-radius:18px;overflow:hidden;border:1px solid var(--line);background:linear-gradient(180deg,#1b1750,#0e0c26);aspect-ratio:16/9}
   .spark-btn{position:absolute;width:46px;height:46px;padding:0;border:0;background:none;cursor:pointer;animation:sparkFall 3.4s linear forwards;z-index:2;-webkit-tap-highlight-color:transparent}

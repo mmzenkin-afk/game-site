@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Игра в браузере — Платформа</title>
+<meta name="color-scheme" content="dark">
+<style>
+  html,body{margin:0;height:100%;background:#0d0b20;color:#f8f2e4;font-family:"Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif}
+  body{display:flex;flex-direction:column;min-height:100vh}
+  .bar{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;padding:10px 16px;border-bottom:1px solid rgba(248,242,228,.14);background:rgba(17,15,42,.92);font-size:.92rem}
+  .bar a{color:#ffd166;font-weight:700;text-decoration:none}
+  .bar a:hover{color:#f8f2e4}
+  .bar strong{font-weight:800}
+  .bar .sp{margin-left:auto;color:#c4bedf;font-size:.84rem}
+  .stage{flex:1;position:relative;background:#000;min-height:60vh}
+  iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000}
+  .msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;color:#c4bedf;line-height:1.55;font-size:1rem}
+</style>
+</head>
+<body>
+<div class="bar">
+  <a href="app.html#library">← В библиотеку</a>
+  <strong id="gameTitle">Игра в браузере</strong>
+  <span class="sp" id="hint"></span>
+</div>
+<div class="stage" id="stage">
+  <div class="msg" id="msg">Загружаю игру…</div>
+</div>
+<script>
+(function () {
+  'use strict';
+  var params = new URLSearchParams(location.search);
+  var id = params.get('id') || '';
+  var msg = document.getElementById('msg');
+  var stage = document.getElementById('stage');
+  var hint = document.getElementById('hint');
+
+  function fail(text) {
+    msg.textContent = text;
+    msg.hidden = false;
+  }
+
+  if (!/^own-[a-z0-9]+$/.test(id)) {
+    fail('Игра не выбрана. Открой библиотеку и нажми «Играть в браузере» у нужной HTML-игры.');
+    return;
+  }
+  if (!('serviceWorker' in navigator) || location.protocol === 'file:') {
+    fail('Запуск HTML-игр работает только на сайте по https (например, на github.io). Здесь нажми «Скачать» в библиотеке и открой index.html из архива вручную.');
+    return;
+  }
+
+  function start() {
+    var frame = document.createElement('iframe');
+    frame.title = 'Игра';
+    frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-pointer-lock allow-downloads');
+    frame.addEventListener('load', function () { msg.hidden = true; });
+    frame.src = '__zipgame/' + encodeURIComponent(id) + '/index.html';
+    stage.appendChild(frame);
+    hint.textContent = 'Если игра не запустилась — обнови страницу';
+    setTimeout(function () { if (!msg.hidden) fail('Игра не загрузилась. Проверь, что ZIP загружен в этом же браузере, и обнови страницу.'); }, 6000);
+  }
+
+  navigator.serviceWorker.register('sw.js').then(function () {
+    return navigator.serviceWorker.ready;
+  }).then(function () {
+    if (navigator.serviceWorker.controller) { start(); return; }
+    var reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (reloaded) return;
+      reloaded = true;
+      location.reload();
+    });
+    setTimeout(function () {
+      if (reloaded) return;
+      if (navigator.serviceWorker.controller) { start(); }
+      else fail('Не получилось запустить игру: сервис-воркер ещё не активировался. Обнови страницу.');
+    }, 2500);
+  }).catch(function () {
+    fail('Не получилось запустить игру: браузер не поддерживает сервис-воркеры или запуск заблокирован.');
+  });
+})();
+</script>
+</body>
+</html>
