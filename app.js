@@ -1,0 +1,674 @@
+(function () {
+  'use strict';
+
+  var KEY = 'multitool-platform-v1';
+  var ROUND_MS = 20000;
+  var SPARK_REWARD = 2;
+
+  var BASE_GAMES = [{
+    id: 'teardown-city',
+    title: 'Teardown City',
+    desc: 'Песочница с разрушаемой физикой от первого лица: кувалда, дробовик, РПГ и гравипушка, город, деревня и смена погоды.',
+    url: 'TeardownCity-Windows-v1.0.zip',
+    price: 0,
+    own: true,
+    cover: 'screenshots/screen-city.jpg'
+  }, {
+    id: 'demo-runner',
+    title: 'Неоновый бегун',
+    desc: 'Демо-карточка для витрины: пример платной игры за валюту. Файла для скачивания у неё пока нет — она показывает, как устроена покупка.',
+    url: '',
+    price: 5,
+    own: false,
+    demo: true
+  }, {
+    id: 'demo-garden',
+    title: 'Пиксельный огород',
+    desc: 'Ещё одна демо-карточка подороже: пример игры за 20 валюты. Файла для скачивания тоже нет.',
+    url: '',
+    price: 20,
+    own: false,
+    demo: true
+  }];
+
+  function freshState() {
+    return { currency: 'искр', account: null, balance: 0, streak: { lastClaim: '', count: 0 }, library: ['teardown-city'], games: [] };
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function parseHttpUrl(raw) {
+    var s = String(raw == null ? '' : raw).trim();
+    if (!s || /\s/.test(s)) return null;
+    var candidate = s;
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(candidate) && /^[^\s/:]+\.[^\s/]+/.test(candidate)) candidate = 'https://' + candidate;
+    var u = null;
+    try { u = new URL(candidate); } catch (e) { u = null; }
+    if (!u || (u.protocol !== 'https:' && u.protocol !== 'http:')) return null;
+    if (!u.hostname || (u.hostname.indexOf('.') === -1 && u.hostname !== 'localhost')) return null;
+    return u.href;
+  }
+
+  var storageOk = true;
+  try { localStorage.setItem(KEY + '-probe', '1'); localStorage.removeItem(KEY + '-probe'); } catch (e) { storageOk = false; }
+
+  var state = freshState();
+
+  if (storageOk) {
+    try {
+      var raw = JSON.parse(localStorage.getItem(KEY) || 'null');
+      if (raw && typeof raw === 'object') {
+        if (typeof raw.currency === 'string' && raw.currency.trim()) state.currency = raw.currency.trim().slice(0, 24);
+        if (raw.account && typeof raw.account === 'object' && typeof raw.account.name === 'string' && raw.account.name.trim()) {
+          state.account = { name: raw.account.name.slice(0, 40), email: String(raw.account.email || '').slice(0, 80), createdAt: String(raw.account.createdAt || '') };
+        }
+        if (typeof raw.balance === 'number' && isFinite(raw.balance) && raw.balance >= 0) state.balance = Math.floor(raw.balance);
+        if (raw.streak && typeof raw.streak === 'object') {
+          state.streak = {
+            lastClaim: typeof raw.streak.lastClaim === 'string' ? raw.streak.lastClaim : '',
+            count: typeof raw.streak.count === 'number' && raw.streak.count >= 0 ? Math.floor(raw.streak.count) : 0
+          };
+        }
+        if (Array.isArray(raw.library)) {
+          state.library = raw.library.filter(function (x) { return typeof x === 'string'; });
+        }
+        if (Array.isArray(raw.games)) {
+          state.games = raw.games
+            .filter(function (g) { return g && typeof g.id === 'string' && /^own-[a-z0-9]+$/.test(g.id) && typeof g.title === 'string'; })
+            .map(function (g) {
+              return {
+                id: g.id,
+                title: String(g.title).slice(0, 60),
+                desc: String(g.desc || '').slice(0, 200),
+                url: String(g.url || ''),
+                price: Math.max(0, Math.floor(Number(g.price) || 0)),
+                own: true,
+                createdAt: Number(g.createdAt) || Date.now()
+              };
+            })
+            .filter(function (g) { return parseHttpUrl(g.url) !== null; });
+        }
+      }
+    } catch (e) { /* повреждённые данные — начинаем с чистого состояния */ }
+  }
+  if (state.library.indexOf('teardown-city') === -1) state.library.unshift('teardown-city');
+
+  function save() {
+    if (!storageOk) return;
+    try { localStorage.setItem(KEY, JSON.stringify(state)); }
+    catch (e) { storageOk = false; }
+  }
+
+  function catalog() { return BASE_GAMES.concat(state.games); }
+
+  function findGame(id) {
+    var all = catalog();
+    for (var i = 0; i < all.length; i++) { if (all[i].id === id) return all[i]; }
+    return null;
+  }
+
+  function isOwned(id) { return state.library.indexOf(id) !== -1; }
+
+  /* ── Уведомления и верхняя панель ───────────────── */
+
+  var toastTimer = 0;
+  function toast(msg) {
+    var t = document.getElementById('toast');
+    if (!t) return;
+    t.textContent = msg;
+    t.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.hidden = true; }, 3400);
+  }
+
+  function updateChrome() {
+    var bc = document.getElementById('balanceChip');
+    if (bc) bc.textContent = String(state.balance);
+    Array.prototype.forEach.call(document.querySelectorAll('[data-currency]'), function (n) { n.textContent = state.currency; });
+    var wb = document.getElementById('walletBalance');
+    if (wb) wb.textContent = String(state.balance);
+    var warn = document.getElementById('storageWarn');
+    if (warn) warn.hidden = storageOk;
+  }
+
+  /* ── Вкладки ────────────────────────────────────── */
+
+  var VIEWS = ['shop', 'library', 'account'];
+  var VIEW_TITLES = { shop: 'Магазин', library: 'Библиотека', account: 'Аккаунт' };
+
+  function currentView() {
+    var h = (location.hash || '').replace(/^#/, '');
+    return VIEWS.indexOf(h) >= 0 ? h : 'shop';
+  }
+
+  function renderView() {
+    var v = currentView();
+    stopRound();
+    Array.prototype.forEach.call(document.querySelectorAll('.view'), function (sec) {
+      sec.hidden = sec.getAttribute('data-view') !== v;
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (a) {
+      if (a.getAttribute('data-tab') === v) a.setAttribute('aria-current', 'page');
+      else a.removeAttribute('aria-current');
+    });
+    document.title = VIEW_TITLES[v] + ' — Платформа игр';
+    window.scrollTo(0, 0);
+  }
+
+  /* ── Магазин ────────────────────────────────────── */
+
+  function priceHtml(price) {
+    if (price > 0) return '<span class="price">' + price + ' ' + esc(state.currency) + '</span>';
+    return '<span class="price is-free">Бесплатно</span>';
+  }
+
+  function coverHtml(g) {
+    if (g.cover) {
+      return '<img class="card-cover" src="' + esc(g.cover) + '" alt="Обложка игры «' + esc(g.title) + '»" loading="lazy">';
+    }
+    var letter = esc((String(g.title).trim().charAt(0) || '?').toUpperCase());
+    return '<div class="card-cover card-cover--plain" aria-hidden="true">' + letter + '</div>';
+  }
+
+  function renderShop() {
+    var list = document.getElementById('shopList');
+    if (!list) return;
+    var all = catalog();
+    var html = '';
+    for (var i = 0; i < all.length; i++) {
+      var g = all[i];
+      var actions;
+      if (isOwned(g.id)) {
+        actions = '<span class="owned-tag">В библиотеке</span><a class="btn btn-ghost btn-small" href="#library">Открыть библиотеку</a>';
+      } else {
+        var label = g.price > 0 ? ('Купить за ' + g.price + ' ' + esc(state.currency)) : 'Получить бесплатно';
+        actions = '<button class="btn btn-primary btn-small" type="button" data-action="buy" data-id="' + esc(g.id) + '">' + label + '</button>';
+      }
+      html += '<li class="card" data-game="' + esc(g.id) + '">'
+        + coverHtml(g)
+        + '<div class="card-body">'
+        + '<div class="card-top"><h3>' + esc(g.title) + (g.own ? '<span class="tag-own">твоя игра</span>' : '') + (g.demo ? '<span class="tag-own tag-demo">демо</span>' : '') + '</h3>' + priceHtml(g.price) + '</div>'
+        + (g.desc ? '<p class="card-desc">' + esc(g.desc) + '</p>' : '')
+        + '<div class="card-actions">' + actions + '</div>'
+        + '</div></li>';
+    }
+    list.innerHTML = html;
+    var notice = document.getElementById('shopNotice');
+    if (notice && notice.getAttribute('data-sticky') !== '1') { notice.hidden = true; notice.textContent = ''; }
+  }
+
+  function showShopNotice(text) {
+    var notice = document.getElementById('shopNotice');
+    if (!notice) return;
+    notice.textContent = text;
+    notice.hidden = false;
+  }
+
+  function buyGame(id) {
+    var g = findGame(id);
+    if (!g || isOwned(g.id)) return;
+    if (!state.account) {
+      showShopNotice('Чтобы покупать игры, сначала создай аккаунт в разделе «Аккаунт» — это займёт полминуты.');
+      return;
+    }
+    if (state.balance < g.price) {
+      showShopNotice('Не хватает ' + (g.price - state.balance) + ' ' + state.currency + ': на балансе ' + state.balance + '. Заработай валюту в разделе «Аккаунт» — там мини-игра и награда за серию входов.');
+      return;
+    }
+    state.balance -= g.price;
+    state.library.push(g.id);
+    save();
+    renderAll();
+    toast(g.price > 0 ? ('«' + g.title + '» куплена — она уже в библиотеке.') : ('«' + g.title + '» добавлена в библиотеку.'));
+  }
+
+  /* ── Библиотека ─────────────────────────────────── */
+
+  function renderLibrary() {
+    var list = document.getElementById('libraryList');
+    var empty = document.getElementById('libraryEmpty');
+    if (!list) return;
+    var html = '';
+    var count = 0;
+    var all = catalog();
+    for (var i = 0; i < all.length; i++) {
+      var g = all[i];
+      if (!isOwned(g.id)) continue;
+      count++;
+      html += '<li class="card" data-game="' + esc(g.id) + '">'
+        + coverHtml(g)
+        + '<div class="card-body">'
+        + '<div class="card-top"><h3>' + esc(g.title) + (g.own ? '<span class="tag-own">твоя игра</span>' : '') + (g.demo ? '<span class="tag-own tag-demo">демо</span>' : '') + '</h3>' + priceHtml(g.price) + '</div>'
+        + (g.desc ? '<p class="card-desc">' + esc(g.desc) + '</p>' : '')
+        + '<div class="card-actions">' + (g.demo ? '<span class="owned-note">Демо-карточка: файла для скачивания пока нет</span>' : '<a class="btn btn-primary btn-small" href="' + esc(g.url) + '" target="_blank" rel="noopener">Скачать</a>') + '</div>'
+        + '</div></li>';
+    }
+    list.innerHTML = html;
+    if (empty) empty.hidden = count !== 0;
+  }
+
+  /* ── Аккаунт ────────────────────────────────────── */
+
+  function signupHtml() {
+    return ''
+      + '<div class="view-head"><div><h1 class="page-title" id="accountTitle">Аккаунт</h1>'
+      + '<p class="page-lead">Создай аккаунт, чтобы копить валюту, покупать игры и выкладывать собственные.</p></div></div>'
+      + '<div class="account-grid">'
+      + '<section class="panel"><h2>Создать аккаунт</h2>'
+      + '<p class="panel-text">Регистрация занимает полминуты и не требует пароля. Аккаунт хранится только в этом браузере.</p>'
+      + '<form id="signupForm" novalidate>'
+      + '<label for="signupName">Имя или ник</label>'
+      + '<input id="signupName" name="name" type="text" maxlength="40" autocomplete="nickname" placeholder="Например, Кот в сапогах">'
+      + '<label for="signupEmail">Почта</label>'
+      + '<input id="signupEmail" name="email" type="email" maxlength="80" autocomplete="email" placeholder="name@example.com">'
+      + '<p id="signupError" class="field-error" role="alert" hidden></p>'
+      + '<div class="form-actions"><button class="btn btn-primary" type="submit">Создать аккаунт</button></div>'
+      + '</form></section>'
+      + '<section class="panel"><h2>Вход через Google</h2>'
+      + '<p class="panel-text">Настоящий вход через Google для этого сайта пока не подключён: для него нужны OAuth-клиент в Google Cloud и серверная проверка токена. Без этого кнопка была бы ненастоящей, поэтому она отключена.</p>'
+      + '<button class="btn btn-google" type="button" disabled aria-describedby="googleNote">Войти через Google — пока недоступно</button>'
+      + '<p id="googleNote" class="field-hint">Когда появится серверная часть и доступ к Google Cloud, вход можно будет включить по-настоящему.</p>'
+      + '</section></div>';
+  }
+
+  function accountHtml() {
+    var acc = state.account;
+    var initial = esc((acc.name.replace(/\s+/g, '').charAt(0) || '?').toUpperCase());
+    var info = nextStreak();
+    var streakLine;
+    if (info.already) streakLine = 'Серия входов: ' + state.streak.count + ' дн. подряд · награда за сегодня уже получена';
+    else streakLine = 'Награда за вход сегодня: +' + info.reward + ' ' + esc(state.currency) + ' · серия станет ' + info.count + ' дн.';
+    var gamesHtml = '';
+    if (state.games.length === 0) {
+      gamesHtml = '<p class="panel-text" id="myGamesEmpty">Ты пока не выкладывала свои игры. Заполни форму выше — и они появятся здесь и в магазине.</p>';
+    } else {
+      for (var i = state.games.length - 1; i >= 0; i--) {
+        var g = state.games[i];
+        gamesHtml += '<li><span><span class="mg-title">' + esc(g.title) + '</span><span class="mg-meta">'
+          + (g.price > 0 ? (g.price + ' ' + esc(state.currency)) : 'бесплатно') + '</span></span>'
+          + '<button class="btn-link" type="button" data-action="delete-game" data-id="' + esc(g.id) + '">Убрать из магазина</button></li>';
+      }
+    }
+    return ''
+      + '<div class="view-head"><div><h1 class="page-title" id="accountTitle">Аккаунт</h1>'
+      + '<p class="page-lead">Кошелёк, серия входов, мини-игра и твои игры — всё в одном месте.</p></div></div>'
+      + '<div class="account-grid">'
+      + '<section class="panel">'
+      + '<div class="account-head"><span class="avatar" aria-hidden="true">' + initial + '</span>'
+      + '<div><h2 id="accName">' + esc(acc.name) + '</h2><p class="panel-text" id="accMeta">' + esc(acc.email) + (acc.createdAt ? ' · с ' + esc(acc.createdAt) : '') + '</p></div>'
+      + '<button class="btn-link" type="button" data-action="logout">Выйти</button></div>'
+      + '<div class="wallet-balance"><span class="wallet-label">Баланс</span><strong id="walletBalance">' + state.balance + '</strong><span data-currency>' + esc(state.currency) + '</span></div>'
+      + '<p class="streak-line" id="streakLine">' + streakLine + '</p>'
+      + (info.already ? '' : '<button class="btn btn-ghost btn-small" type="button" data-action="open-streak">Забрать награду за вход</button>')
+      + '</section>'
+      + '<section class="panel"><h2>Название валюты</h2>'
+      + '<p class="panel-text">Придумай название — оно подставляется везде, где написано «10 …». Удобнее в форме родительного падежа: «монет», «кредитов», «самоцветов».</p>'
+      + '<form id="currencyForm" novalidate><label for="currencyInput">Валюта (форма «10 …»)</label>'
+      + '<div class="inline-row"><input id="currencyInput" type="text" maxlength="24" autocomplete="off" value="' + esc(state.currency) + '"><button class="btn btn-primary btn-small" type="submit">Сохранить</button></div>'
+      + '<p id="currencyError" class="field-error" role="alert" hidden></p></form>'
+      + '</section></div>'
+      + '<section class="panel"><h2>Мини-игра «Ловец искр»</h2>'
+      + '<p class="panel-text">Искры падают сверху — успей кликнуть или тапнуть по каждой, пока она не улетела вниз. Раунд длится 20 секунд, каждая пойманная искра приносит +' + SPARK_REWARD + ' ' + esc(state.currency) + '. Кнопки и Enter тоже работают.</p>'
+      + '<div class="game-stage" id="sparkStage">'
+      + '<div class="game-overlay" id="gameOverlay"><button class="btn btn-primary" type="button" data-action="game-start">Начать раунд</button></div>'
+      + '</div>'
+      + '<p class="game-status" id="gameStatus" role="status">Осталось: <b id="gameTime">20</b> с · Поймано: <b id="gameCaught">0</b></p>'
+      + '</section>'
+      + '<section class="panel"><h2>Выложить свою игру</h2>'
+      + '<p class="panel-text">Заполни карточку — игра появится в магазине и в твоей библиотеке. Ссылка должна вести на архив или страницу скачивания.</p>'
+      + '<form id="publishForm" novalidate>'
+      + '<label for="pubTitle">Название игры</label>'
+      + '<input id="pubTitle" type="text" maxlength="60" placeholder="Например, Космические коты">'
+      + '<label for="pubDesc">Короткое описание</label>'
+      + '<textarea id="pubDesc" rows="2" maxlength="200" placeholder="О чём игра — пара предложений"></textarea>'
+      + '<label for="pubUrl">Ссылка на скачивание</label>'
+      + '<input id="pubUrl" type="url" maxlength="300" placeholder="https://…" inputmode="url" autocomplete="url">'
+      + '<label for="pubPrice">Цена (0 — бесплатно)</label>'
+      + '<input id="pubPrice" type="number" min="0" max="10000" step="1" value="0" inputmode="numeric">'
+      + '<p id="publishError" class="field-error" role="alert" hidden></p>'
+      + '<div class="form-actions"><button class="btn btn-primary" type="submit">Выложить в магазин</button></div>'
+      + '</form></section>'
+      + '<section class="panel"><h2>Мои игры в магазине</h2><ul class="my-games" id="myGamesList">' + gamesHtml + '</ul></section>';
+  }
+
+  function renderAccount() {
+    var root = document.getElementById('accountRoot');
+    if (!root) return;
+    stopRound();
+    if (!state.account) { root.innerHTML = signupHtml(); return; }
+    root.innerHTML = accountHtml();
+  }
+
+  function handleSignup() {
+    var nameEl = document.getElementById('signupName');
+    var emailEl = document.getElementById('signupEmail');
+    var errEl = document.getElementById('signupError');
+    if (!nameEl || !emailEl || !errEl) return;
+    var name = nameEl.value.replace(/\s+/g, ' ').trim();
+    var email = emailEl.value.trim();
+    nameEl.removeAttribute('aria-invalid');
+    emailEl.removeAttribute('aria-invalid');
+    var err = '';
+    if (name.length < 2) { err = 'Напиши имя или ник — хотя бы 2 символа.'; nameEl.setAttribute('aria-invalid', 'true'); nameEl.focus(); }
+    else if (name.length > 40) { err = 'Имя слишком длинное — до 40 символов.'; nameEl.setAttribute('aria-invalid', 'true'); nameEl.focus(); }
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { err = 'Проверь почту: нужен адрес вида name@example.com.'; emailEl.setAttribute('aria-invalid', 'true'); emailEl.focus(); }
+    if (err) { errEl.textContent = err; errEl.hidden = false; return; }
+    state.account = { name: name, email: email, createdAt: todayStr() };
+    save();
+    renderAll();
+    toast('Аккаунт создан. Добро пожаловать, ' + name + '!');
+    maybeShowStreak(false);
+  }
+
+  function logout() {
+    state.account = null;
+    save();
+    renderAll();
+    toast('Ты вышла из аккаунта. Баланс и игры остались в этом браузере.');
+  }
+
+  function handleCurrency() {
+    var input = document.getElementById('currencyInput');
+    var errEl = document.getElementById('currencyError');
+    if (!input || !errEl) return;
+    var v = input.value.replace(/\s+/g, ' ').trim();
+    input.removeAttribute('aria-invalid');
+    if (v.length < 1) { errEl.textContent = 'Напиши слово для валюты — например, «монет».'; errEl.hidden = false; input.setAttribute('aria-invalid', 'true'); input.focus(); return; }
+    if (v.length > 24) { errEl.textContent = 'Слишком длинное название — до 24 символов.'; errEl.hidden = false; input.setAttribute('aria-invalid', 'true'); input.focus(); return; }
+    state.currency = v;
+    save();
+    renderAll();
+    toast('Название валюты сохранено: 10 ' + v + '.');
+  }
+
+  function handlePublish() {
+    var tEl = document.getElementById('pubTitle');
+    var dEl = document.getElementById('pubDesc');
+    var uEl = document.getElementById('pubUrl');
+    var pEl = document.getElementById('pubPrice');
+    var errEl = document.getElementById('publishError');
+    if (!tEl || !dEl || !uEl || !pEl || !errEl) return;
+    [tEl, dEl, uEl, pEl].forEach(function (el) { el.removeAttribute('aria-invalid'); });
+    var title = tEl.value.replace(/\s+/g, ' ').trim();
+    var desc = dEl.value.replace(/\s+/g, ' ').trim();
+    var url = parseHttpUrl(uEl.value);
+    var priceRaw = String(pEl.value).trim();
+    var price = Number(priceRaw);
+    var err = '', bad = null;
+    if (title.length < 2) { err = 'Напиши название игры — хотя бы 2 символа.'; bad = tEl; }
+    else if (title.length > 60) { err = 'Название слишком длинное — до 60 символов.'; bad = tEl; }
+    else if (desc.length > 200) { err = 'Описание слишком длинное — до 200 символов.'; bad = dEl; }
+    else if (!url) { err = 'Ссылка должна начинаться с http:// или https:// и вести на сайт — например, https://example.com/igra.zip'; bad = uEl; }
+    else if (priceRaw === '' || !isFinite(price) || Math.floor(price) !== price || price < 0 || price > 10000) { err = 'Цена — целое число от 0 до 10 000. 0 значит «бесплатно».'; bad = pEl; }
+    if (err) { errEl.textContent = err; errEl.hidden = false; if (bad) { bad.setAttribute('aria-invalid', 'true'); bad.focus(); } return; }
+    var game = { id: 'own-' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36), title: title, desc: desc, url: url, price: price, own: true, createdAt: Date.now() };
+    state.games.push(game);
+    state.library.push(game.id);
+    save();
+    renderAll();
+    toast('Игра «' + title + '» выложена в магазин.');
+  }
+
+  function deleteGame(id) {
+    var idx = -1;
+    for (var i = 0; i < state.games.length; i++) { if (state.games[i].id === id) { idx = i; break; } }
+    if (idx === -1) return;
+    var g = state.games[idx];
+    state.games.splice(idx, 1);
+    var li = state.library.indexOf(id);
+    if (li !== -1) state.library.splice(li, 1);
+    save();
+    renderAll();
+    toast('Игра «' + g.title + '» убрана из магазина.');
+  }
+
+  /* ── Серия входов ───────────────────────────────── */
+
+  function pad2(n) { return n < 10 ? '0' + n : String(n); }
+  function dateStr(d) { return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
+  function todayStr() { return dateStr(new Date()); }
+  function yesterdayStr() { var d = new Date(); d.setDate(d.getDate() - 1); return dateStr(d); }
+
+  function nextStreak() {
+    var today = todayStr();
+    var st = state.streak || { lastClaim: '', count: 0 };
+    if (st.lastClaim === today) return { already: true, count: st.count, reward: 0 };
+    var count = st.lastClaim === yesterdayStr() ? st.count + 1 : 1;
+    return { already: false, count: count, reward: Math.min(10 + (count - 1) * 5, 40) };
+  }
+
+  function maybeShowStreak(force) {
+    if (!state.account) return;
+    var info = nextStreak();
+    if (info.already) {
+      if (force) toast('Награда за сегодня уже получена — возвращайся завтра!');
+      return;
+    }
+    var dayEl = document.getElementById('streakDay');
+    var amountEl = document.getElementById('streakAmount');
+    var textEl = document.getElementById('streakText');
+    var modal = document.getElementById('streakModal');
+    if (!dayEl || !amountEl || !textEl || !modal) return;
+    dayEl.textContent = String(info.count);
+    amountEl.textContent = String(info.reward);
+    textEl.textContent = info.count <= 1
+      ? 'Сегодня первый день серии. Заходи на сайт каждый день — награда будет расти.'
+      : 'Ты заходишь ' + info.count + '-й день подряд. Награда растёт с каждым днём серии — не прерывай её!';
+    modal.hidden = false;
+    var btn = modal.querySelector('[data-action="streak-claim"]');
+    if (btn) btn.focus();
+  }
+
+  function hideStreak() {
+    var modal = document.getElementById('streakModal');
+    if (modal) modal.hidden = true;
+  }
+
+  function claimStreak() {
+    var info = nextStreak();
+    hideStreak();
+    if (info.already) return;
+    state.streak = { lastClaim: todayStr(), count: info.count };
+    state.balance += info.reward;
+    save();
+    renderAll();
+    toast('Награда за вход получена: +' + info.reward + ' ' + state.currency + '. Серия — ' + info.count + ' дн.');
+  }
+
+  /* ── Мини-игра «Ловец искр» ─────────────────────── */
+
+  var game = { running: false, caught: 0, spawnTimer: 0, endTimer: 0, tickTimer: 0, startedAt: 0 };
+  var DEFAULT_STATUS = 'Осталось: <b id="gameTime">' + Math.round(ROUND_MS / 1000) + '</b> с · Поймано: <b id="gameCaught">0</b>';
+
+  function stageEl() { return document.getElementById('sparkStage'); }
+
+  function updateGameStatus() {
+    var c = document.getElementById('gameCaught');
+    if (c) c.textContent = String(game.caught);
+    var t = document.getElementById('gameTime');
+    if (t && game.running) {
+      var left = Math.max(0, Math.ceil((ROUND_MS - (Date.now() - game.startedAt)) / 1000));
+      t.textContent = String(left);
+    }
+  }
+
+  function spawnSpark() {
+    var stage = stageEl();
+    if (!stage || !game.running) return;
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'spark-btn';
+    btn.setAttribute('aria-label', 'Поймать искру');
+    btn.title = 'Поймать искру';
+    var inner = document.createElement('i');
+    inner.setAttribute('aria-hidden', 'true');
+    btn.appendChild(inner);
+    var leftPct = 4 + Math.random() * 84;
+    btn.style.left = 'calc(' + leftPct.toFixed(1) + '% - 23px)';
+    btn.style.animationDuration = (2.9 + Math.random() * 1.1).toFixed(2) + 's';
+    btn.addEventListener('click', function () { catchSpark(btn); });
+    btn.addEventListener('animationend', function () {
+      if (btn.parentNode && !btn.classList.contains('caught')) btn.parentNode.removeChild(btn);
+    });
+    stage.appendChild(btn);
+  }
+
+  function catchSpark(btn) {
+    if (!game.running || btn.classList.contains('caught')) return;
+    game.caught++;
+    btn.style.top = getComputedStyle(btn).top;
+    btn.classList.add('caught');
+    setTimeout(function () { if (btn.parentNode) btn.parentNode.removeChild(btn); }, 200);
+    updateGameStatus();
+  }
+
+  function stopRound() {
+    game.running = false;
+    clearInterval(game.spawnTimer);
+    clearTimeout(game.endTimer);
+    clearInterval(game.tickTimer);
+    game.spawnTimer = game.endTimer = game.tickTimer = 0;
+    var stage = stageEl();
+    if (!stage) return;
+    Array.prototype.forEach.call(stage.querySelectorAll('.spark-btn'), function (el) { el.remove(); });
+    var overlay = document.getElementById('gameOverlay');
+    if (overlay) {
+      overlay.hidden = false;
+      overlay.innerHTML = '<button class="btn btn-primary" type="button" data-action="game-start">Начать раунд</button>';
+    }
+    var status = document.getElementById('gameStatus');
+    if (status) status.innerHTML = DEFAULT_STATUS;
+  }
+
+  function startRound() {
+    var stage = stageEl();
+    if (!stage) return;
+    if (!state.account) { toast('Сначала создай аккаунт — награда начисляется на баланс.'); return; }
+    if (game.running) return;
+    stopRound();
+    game.running = true;
+    game.caught = 0;
+    game.startedAt = Date.now();
+    var overlay = document.getElementById('gameOverlay');
+    if (overlay) overlay.hidden = true;
+    var status = document.getElementById('gameStatus');
+    if (status) status.innerHTML = DEFAULT_STATUS;
+    spawnSpark();
+    game.spawnTimer = setInterval(spawnSpark, 430);
+    game.tickTimer = setInterval(updateGameStatus, 200);
+    game.endTimer = setTimeout(finishRound, ROUND_MS);
+  }
+
+  function finishRound() {
+    if (!game.running) return;
+    var caught = game.caught;
+    stopRound();
+    var reward = caught * SPARK_REWARD;
+    state.balance += reward;
+    save();
+    var status = document.getElementById('gameStatus');
+    var overlay = document.getElementById('gameOverlay');
+    if (overlay) {
+      overlay.hidden = false;
+      overlay.innerHTML = '<div class="game-result"><strong>+' + reward + ' ' + esc(state.currency) + '</strong><span>Поймано искр: ' + caught + '</span></div>'
+        + '<button class="btn btn-primary" type="button" data-action="game-start">Играть ещё</button>';
+    }
+    if (status) status.textContent = 'Раунд окончен: поймано ' + caught + ' · начислено +' + reward + ' ' + state.currency + '.';
+    updateChrome();
+  }
+
+  /* ── Сброс прогресса ────────────────────────────── */
+
+  var resetBtn = document.getElementById('resetAllBtn');
+
+  function disarmReset() {
+    if (!resetBtn) return;
+    resetBtn.removeAttribute('data-armed');
+    resetBtn.textContent = 'Сбросить прогресс';
+  }
+
+  function resetProgressNow() {
+    state = freshState();
+    try { if (storageOk) localStorage.removeItem(KEY); } catch (e) {}
+    disarmReset();
+    hideStreak();
+    save();
+    renderAll();
+    renderView();
+    toast('Прогресс сброшен: аккаунт, баланс, библиотека и выдуманные игры удалены.');
+  }
+
+  function onResetClick() {
+    if (!resetBtn) return;
+    if (resetBtn.getAttribute('data-armed') !== '1') {
+      resetBtn.setAttribute('data-armed', '1');
+      resetBtn.textContent = 'Нажми ещё раз, чтобы точно сбросить';
+      return;
+    }
+    resetProgressNow();
+  }
+
+  /* ── События ────────────────────────────────────── */
+
+  document.addEventListener('click', function (e) {
+    var target = e.target && e.target.closest ? e.target.closest('[data-action]') : null;
+    if (!target) return;
+    var action = target.getAttribute('data-action');
+    var id = target.getAttribute('data-id');
+    if (action === 'buy') buyGame(id);
+    else if (action === 'game-start') startRound();
+    else if (action === 'streak-claim') claimStreak();
+    else if (action === 'streak-later') hideStreak();
+    else if (action === 'open-streak') maybeShowStreak(true);
+    else if (action === 'logout') logout();
+    else if (action === 'delete-game') deleteGame(id);
+    else if (action === 'reset-progress') onResetClick();
+  });
+
+  document.addEventListener('submit', function (e) {
+    var f = e.target;
+    if (!f || !f.id) return;
+    if (f.id === 'signupForm') { e.preventDefault(); handleSignup(); }
+    else if (f.id === 'publishForm') { e.preventDefault(); handlePublish(); }
+    else if (f.id === 'currencyForm') { e.preventDefault(); handleCurrency(); }
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') {
+      var modal = document.getElementById('streakModal');
+      if (modal && !modal.hidden) hideStreak();
+    }
+  });
+
+  document.addEventListener('input', function (e) {
+    var t = e.target;
+    if (!t || !t.id) return;
+    var errId = null;
+    if (t.id === 'signupName' || t.id === 'signupEmail') errId = 'signupError';
+    else if (t.id === 'pubTitle' || t.id === 'pubDesc' || t.id === 'pubUrl' || t.id === 'pubPrice') errId = 'publishError';
+    else if (t.id === 'currencyInput') errId = 'currencyError';
+    if (!errId) return;
+    t.removeAttribute('aria-invalid');
+    var errEl = document.getElementById(errId);
+    if (errEl && !errEl.hidden) { errEl.hidden = true; errEl.textContent = ''; }
+  });
+
+  /* ── Запуск ─────────────────────────────────────── */
+
+  function renderAll() {
+    renderShop();
+    renderLibrary();
+    renderAccount();
+    updateChrome();
+  }
+
+  window.addEventListener('hashchange', renderView);
+
+  renderAll();
+  renderView();
+  maybeShowStreak(false);
+})();
