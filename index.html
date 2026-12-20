@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Моя первая игра — страница игры</title>
-<meta name="description" content="Страница игры: описание и кнопка «Скачать игру». Текст на странице легко заменить на свой.">
+<title>Teardown City — страница игры</title>
+<meta name="description" content="Teardown City — песочница с разрушаемой физикой для Windows. Скриншоты и бесплатное скачивание.">
 <meta name="color-scheme" content="dark">
 <style>
   :root{
@@ -183,6 +183,14 @@
   [contenteditable]:focus{background:rgba(255,209,102,.12);box-shadow:0 0 0 2px var(--sun)}
   .game-title[contenteditable]:hover{background:rgba(255,209,102,.08)}
   .game-title[contenteditable]:focus{background:rgba(255,209,102,.1)}
+  body:not(.editing) .edit-only{display:none !important}
+  body.editing .view-only{display:none !important}
+
+  /* ── Скриншоты ──────────────────────────────────── */
+  .shots-section{border-top:1px solid var(--line);background:#0d0b20}
+  .shots{list-style:none;margin:26px 0 0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+  .shots li{min-width:0}
+  .shots img{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;border-radius:16px;border:1px solid var(--line);box-shadow:0 18px 40px rgba(3,2,14,.45);background:#151238}
 
   /* ── Об игре ────────────────────────────────────── */
   .section{padding:clamp(56px,7vw,88px) 0}
@@ -214,11 +222,13 @@
     border-radius:0 14px 14px 0;background:rgba(255,209,102,.08);
     color:#e6e0f7;font-size:1.02rem;line-height:1.6;
   }
+  .callout a{color:var(--sun)}
   .steps{list-style:none;counter-reset:step;margin:clamp(34px,4vw,48px) 0 0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(20px,3vw,36px)}
   .steps li{counter-increment:step;position:relative;min-width:0;border-top:2px solid rgba(248,242,228,.2);padding-top:20px}
   .steps li::before{content:"Шаг " counter(step);display:inline-block;font-family:var(--mono);font-size:.78rem;font-weight:700;color:var(--coral);background:rgba(255,107,74,.15);padding:3px 10px;border-radius:999px;margin-bottom:14px}
   .steps h3{margin:0 0 8px;font-size:1.17rem;font-weight:800;letter-spacing:-.01em;line-height:1.25}
   .steps p{margin:0;color:var(--muted);font-size:.98rem;line-height:1.6}
+  .steps b{color:var(--cream);font-weight:700}
   .steps a{display:inline-flex;align-items:center;gap:6px;margin-top:12px;color:var(--sun);font-weight:700;font-size:.95rem;text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:4px}
   .steps a:hover{color:var(--cream)}
   .steps code{font-family:var(--mono);font-size:.86em;background:rgba(248,242,228,.09);padding:2px 6px;border-radius:6px;color:var(--cream);overflow-wrap:anywhere}
@@ -236,6 +246,7 @@
     .hero-art{padding-top:6px}
   }
   @media (max-width:820px){
+    .shots{grid-template-columns:1fr}
     .features{grid-template-columns:1fr}
     .feature{padding:22px 0}
     .feature + .feature{border-left:0;border-top:1px solid var(--line);padding-left:0}
@@ -270,7 +281,7 @@
   <div class="wrap topbar-inner">
     <a class="brand" href="#top" aria-label="Страница игры — наверх">
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="3" fill="currentColor"/><rect x="7" y="7" width="10" height="7" rx="1.5" fill="#110f2a"/><rect x="8" y="16.5" width="8" height="2" rx="1" fill="#110f2a"/></svg>
-      <span id="brandTitle" data-sync="title">Моя первая игра</span>
+      <span id="brandTitle" data-sync="title">Teardown City</span>
     </a>
     <nav class="topnav" aria-label="Разделы страницы">
       <a href="#about">Об игре</a>
@@ -286,34 +297,35 @@
     <div class="wrap hero-grid">
       <div class="hero-copy">
         <p class="kicker">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
-          <span>Шаблон страницы: нажми на любой текст и печатай — правки сохранятся в этом браузере</span>
+          <svg class="edit-only" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+          <span class="edit-only">Режим правки: нажми на любой текст и печатай — изменения сохранятся в этом браузере</span>
+          <span class="view-only">Песочница с разрушением от первого лица</span>
         </p>
 
-        <h1 class="game-title" id="gameTitle" data-field="title" contenteditable="true" spellcheck="false" title="Нажми, чтобы изменить название">Моя первая игра</h1>
+        <h1 class="game-title" id="gameTitle" data-field="title" contenteditable="true" spellcheck="false" title="Нажми, чтобы изменить название">Teardown City</h1>
 
-        <p class="tagline" data-field="tagline" contenteditable="true" spellcheck="false" title="Нажми, чтобы изменить подзаголовок">Коротко расскажи, о чём игра и почему в неё стоит сыграть.</p>
+        <p class="tagline" data-field="tagline" contenteditable="true" spellcheck="false" title="Нажми, чтобы изменить подзаголовок">Песочница с разрушаемой физикой: круши стены и машины, подрывай бочки и меняй погоду.</p>
 
         <ul class="meta" aria-label="Сведения об игре">
-          <li><span class="meta-k">Жанр</span><span data-field="genre" contenteditable="true" spellcheck="false" title="Нажми, чтобы изменить жанр">приключение</span></li>
+          <li><span class="meta-k">Жанр</span><span data-field="genre" contenteditable="true" spellcheck="false" title="Нажми, чтобы изменить жанр">песочница</span></li>
           <li><span class="meta-k">Платформа</span><span data-field="platform" contenteditable="true" spellcheck="false" title="Нажми, чтобы изменить платформу">Windows</span></li>
-          <li><span class="meta-k">Версия</span><span data-field="version" contenteditable="true" spellcheck="false" title="Нажми, чтобы изменить версию">0.1</span></li>
+          <li><span class="meta-k">Версия</span><span data-field="version" contenteditable="true" spellcheck="false" title="Нажми, чтобы изменить версию">1.0</span></li>
         </ul>
 
         <div class="cta-row">
-          <button id="downloadBtn" class="btn btn-primary" type="button" aria-expanded="false" aria-controls="downloadPanel">
+          <button id="downloadBtn" class="btn btn-primary" type="button" aria-expanded="false" aria-controls="downloadPanel" hidden>
             <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg>
             Скачать игру
           </button>
-          <a id="downloadLink" class="btn btn-primary" href="#" hidden>
+          <a id="downloadLink" class="btn btn-primary" href="https://mmzenkin-afk.github.io/game-site/TeardownCity-Windows-v1.0.zip" aria-label="Скачать игру — откроется mmzenkin-afk.github.io">
             <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg>
             Скачать игру
           </a>
           <a class="btn btn-ghost" href="#about">Об игре</a>
         </div>
         <div class="cta-foot">
-          <p class="cta-note" id="ctaNote">Кнопка пока не привязана к файлу: нажми на неё, чтобы вставить ссылку.</p>
-          <button type="button" id="editLinkBtn" class="btn-link" aria-expanded="false" aria-controls="downloadPanel" hidden>Изменить ссылку</button>
+          <p class="cta-note edit-only" id="ctaNote">Кнопка ведёт на mmzenkin-afk.github.io</p>
+          <button type="button" id="editLinkBtn" class="btn-link edit-only" aria-expanded="false" aria-controls="downloadPanel">Изменить ссылку</button>
         </div>
 
         <div id="downloadPanel" class="panel" hidden>
@@ -327,7 +339,7 @@
             </div>
             <p id="linkError" class="field-error" role="alert" hidden></p>
             <p id="linkSuccess" class="field-success" role="status" hidden></p>
-            <p id="linkHint" class="field-hint">Подойдёт ссылка на страницу игры на itch.io, на файл в облаке или на этот же сайт после публикации.</p>
+            <p id="linkHint" class="field-hint">Подойдёт ссылка на архив с игрой в репозитории, на страницу игры на itch.io или на файл в облаке.</p>
           </form>
           <div class="panel-actions">
             <button type="button" id="removeLink" class="btn-link" hidden>Убрать ссылку</button>
@@ -336,51 +348,62 @@
         </div>
       </div>
 
-      <div class="hero-art" aria-hidden="true">
+      <div class="hero-art">
         <div class="art-stage">
-          <span class="spark s1"></span>
-          <span class="spark s2"></span>
-          <span class="spark s3"></span>
-          <span class="spark s4"></span>
-          <div class="cartridge">
+          <span class="spark s1" aria-hidden="true"></span>
+          <span class="spark s2" aria-hidden="true"></span>
+          <span class="spark s3" aria-hidden="true"></span>
+          <span class="spark s4" aria-hidden="true"></span>
+          <div class="cartridge" aria-hidden="true">
             <div class="cart-ribs"><i></i><i></i><i></i><i></i><i></i></div>
             <div class="cart-label">
               <span class="cart-stripe"></span>
               <div class="cart-body">
                 <span class="cart-tag">картридж с игрой</span>
-                <strong class="cart-title" id="cartridgeTitle" data-sync="title">Моя первая игра</strong>
-                <span class="cart-meta"><span id="cartridgeGenre" data-sync="genre">приключение</span> · <span id="cartridgePlatform" data-sync="platform">Windows</span></span>
+                <strong class="cart-title" id="cartridgeTitle" data-sync="title">Teardown City</strong>
+                <span class="cart-meta"><span id="cartridgeGenre" data-sync="genre">песочница</span> · <span id="cartridgePlatform" data-sync="platform">Windows</span></span>
               </div>
               <span class="cart-sun"></span>
             </div>
           </div>
-          <div class="art-badge"><strong>0 ₽</strong><span>скачать</span></div>
+          <div class="art-badge"><strong id="price" data-field="price" contenteditable="true" spellcheck="false" title="Нажми, чтобы изменить цену">0 ₸</strong><span>скачать</span></div>
         </div>
       </div>
+    </div>
+  </section>
+
+  <section class="section shots-section" id="shots" aria-labelledby="shotsTitle">
+    <div class="wrap">
+      <h2 id="shotsTitle">Скриншоты</h2>
+      <ul class="shots">
+        <li><img src="screenshots/screen-city.jpg" width="1280" height="720" loading="lazy" alt="Городская улица под дождём: такси на дороге и инвентарь внизу экрана"></li>
+        <li><img src="screenshots/screen-village.jpg" width="1280" height="720" loading="lazy" alt="Деревенская улица в ясную погоду: синяя машина и кувалда в руках героя"></li>
+        <li><img src="screenshots/screen-street.jpg" width="1280" height="720" loading="lazy" alt="Узкая улица города: счётчик разрушений и слоты оружия на экране"></li>
+      </ul>
     </div>
   </section>
 
   <section class="section about" id="about" aria-labelledby="aboutTitle">
     <div class="wrap">
       <h2 id="aboutTitle">Об игре</h2>
-      <p class="section-lead" data-field="lead" contenteditable="true" spellcheck="false" title="Нажми, чтобы изменить подводку">Это пример — замени его своим текстом: расскажи, во что играет человек, что ему нужно делать и сколько времени займёт одна партия.</p>
-      <p class="about-text" data-field="about" contenteditable="true" spellcheck="false" title="Нажми, чтобы изменить описание">Здесь будет рассказ о твоей игре: кто главный герой, что нужно делать и почему это интересно. Напиши пару предложений своими словами — этого достаточно, чтобы друзья поняли, во что они будут играть.</p>
+      <p class="section-lead" data-field="lead" contenteditable="true" spellcheck="false" title="Нажми, чтобы изменить подводку">Сборка 1.0 для Windows: скачай архив, распакуй его в любую папку и запусти TeardownCity.exe.</p>
+      <p class="about-text" data-field="about" contenteditable="true" spellcheck="false" title="Нажми, чтобы изменить описание">Teardown City — песочница от первого лица, в которой почти всё можно сломать. В руках героя кувалда, дробовик, РПГ и гравипушка: круши стены и заборы, взрывай бочки и машины, катайся по городу и деревне и следи за счётчиком разрушений в углу экрана. Погода меняется — от ясного дня до дождя и грозы.</p>
 
       <ul class="features">
         <li class="feature">
           <span class="feature-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/></svg></span>
-          <h3 data-field="f1t" contenteditable="true" spellcheck="false" title="Нажми, чтобы изменить заголовок">Короткие партии</h3>
-          <p data-field="f1d" contenteditable="true" spellcheck="false" title="Нажми, чтобы изменить текст">Одна партия занимает несколько минут — удобно играть в перерыве. Замени это описание на то, что важно в твоей игре.</p>
+          <h3 data-field="f1t" contenteditable="true" spellcheck="false" title="Нажми, чтобы изменить заголовок">Разрушаемая физика</h3>
+          <p data-field="f1d" contenteditable="true" spellcheck="false" title="Нажми, чтобы изменить текст">Стены, заборы, машины и бочки реагируют на удары и взрывы, а процент разрушений виден прямо на экране.</p>
         </li>
         <li class="feature">
           <span class="feature-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2L12 3Z"/></svg></span>
-          <h3 data-field="f2t" contenteditable="true" spellcheck="false" title="Нажми, чтобы изменить заголовок">Твой стиль</h3>
-          <p data-field="f2d" contenteditable="true" spellcheck="false" title="Нажми, чтобы изменить текст">Расскажи, чем твоя игра отличается от других: необычная идея, любимый жанр или собственные правила.</p>
+          <h3 data-field="f2t" contenteditable="true" spellcheck="false" title="Нажми, чтобы изменить заголовок">Арсенал под рукой</h3>
+          <p data-field="f2d" contenteditable="true" spellcheck="false" title="Нажми, чтобы изменить текст">Кувалда, дробовик, РПГ и гравипушка переключаются колесом мыши; Tab открывает инвентарь, а подобранные предметы занимают слоты.</p>
         </li>
         <li class="feature">
           <span class="feature-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 8.5v7l6-3.5-6-3.5Z" fill="currentColor"/></svg></span>
-          <h3 data-field="f3t" contenteditable="true" spellcheck="false" title="Нажми, чтобы изменить заголовок">Легко начать</h3>
-          <p data-field="f3d" contenteditable="true" spellcheck="false" title="Нажми, чтобы изменить текст">Опиши, что нужно, чтобы начать играть: скачать файл, запустить и сразу в бой — без регистрации и оплаты.</p>
+          <h3 data-field="f3t" contenteditable="true" spellcheck="false" title="Нажми, чтобы изменить заголовок">Город, деревня и погода</h3>
+          <p data-field="f3d" contenteditable="true" spellcheck="false" title="Нажми, чтобы изменить текст">Гуляй по улицам и дворам, садись за руль машины и меняй погоду клавишей T — от ясного неба до дождя и грозы.</p>
         </li>
       </ul>
     </div>
@@ -388,23 +411,23 @@
 
   <section class="share" id="share" aria-labelledby="shareTitle">
     <div class="wrap">
-      <h2 id="shareTitle">Как поделиться игрой с друзьями</h2>
-      <p class="callout">Эта страница пока лежит только на твоём компьютере: по ссылке друзья её не откроют, а сам файл игры она не хранит. Чтобы друзья перешли по ссылке и скачали игру, сделай три шага — все они бесплатные.</p>
+      <h2 id="shareTitle">Как обновить игру и страницу</h2>
+      <p class="callout">Страница уже опубликована на GitHub Pages — ссылкой <a href="https://mmzenkin-afk.github.io/game-site/">mmzenkin-afk.github.io/game-site</a> можно делиться с друзьями. Архив с игрой лежит в том же репозитории, и кнопка «Скачать игру» ведёт прямо на него.</p>
 
       <ol class="steps">
         <li>
-          <h3>Выложи файл игры на itch.io</h3>
-          <p>itch.io — бесплатная площадка для инди-игр: регистрируешься, создаёшь страницу игры и загружаешь файл. Взнос платить не нужно.</p>
-          <a href="https://itch.io" target="_blank" rel="noopener">Открыть itch.io <span aria-hidden="true">↗</span></a>
+          <h3>Обнови текст или цену</h3>
+          <p>Открой страницу с пометкой <code>?edit</code> в конце адреса, поправь текст, цену или ссылку и нажми внизу «Скачать страницу с правками» — скачается новый <code>index.html</code>. Загрузи его в репозиторий: <b>Add file → Upload files → Commit changes</b>.</p>
+          <a href="https://github.com/mmzenkin-afk/game-site" target="_blank" rel="noopener">Открыть репозиторий <span aria-hidden="true">↗</span></a>
         </li>
         <li>
-          <h3>Вставь ссылку в кнопку «Скачать игру»</h3>
-          <p>Нажми на кнопку «Скачать игру» вверху страницы и вставь ссылку на страницу игры. Кнопка сразу станет рабочей и будет вести друзей прямо к файлу.</p>
+          <h3>Обнови сборку игры</h3>
+          <p>Собери новую версию в Unity, заархивируй папку <code>Build</code> в <code>TeardownCity-Windows-v1.0.zip</code> и загрузи архив в репозиторий вместо старого файла с тем же именем.</p>
         </li>
         <li>
-          <h3>Опубликуй этот файл в интернете</h3>
-          <p>Чтобы у страницы появилась своя ссылка, выложи файл <code>index.html</code> на бесплатный хостинг, например GitHub Pages, и отправь друзьям получившийся адрес.</p>
-          <a href="https://pages.github.com" target="_blank" rel="noopener">Открыть GitHub Pages <span aria-hidden="true">↗</span></a>
+          <h3>Проверь результат</h3>
+          <p>Через минуту после загрузки обнови страницу — изменения сразу увидят все друзья. Если менял имя архива, не забудь обновить ссылку в кнопке «Скачать игру».</p>
+          <a href="https://mmzenkin-afk.github.io/game-site/" target="_blank" rel="noopener">Открыть страницу <span aria-hidden="true">↗</span></a>
         </li>
       </ol>
     </div>
@@ -414,12 +437,13 @@
 
 <footer class="site-footer">
   <div class="wrap footer-inner">
-    <p id="storageNote">Правки сохраняются только в этом браузере — на других устройствах страница останется с текстом-примером.</p>
-    <div class="footer-actions">
+    <p class="view-only">Teardown City · страница игры</p>
+    <p id="storageNote" class="edit-only">Правки сохраняются в этом браузере. Чтобы изменить страницу для всех, скачай её с правками и загрузи на GitHub.</p>
+    <div class="footer-actions edit-only">
       <button type="button" id="exportBtn" class="btn-link">Скачать страницу с правками</button>
-      <button type="button" id="resetBtn" class="btn-link">Вернуть текст-пример</button>
+      <button type="button" id="resetBtn" class="btn-link">Вернуть исходный текст</button>
     </div>
-    <p id="exportStatus" class="export-status" role="status" hidden></p>
+    <p id="exportStatus" class="export-status edit-only" role="status" hidden></p>
   </div>
 </footer>
 
@@ -429,6 +453,8 @@
 
   var KEY = 'multitool-game-page-v1';
   var NOTE_EMPTY = 'Кнопка пока не привязана к файлу: нажми на неё, чтобы вставить ссылку.';
+  var DEFAULT_LINK = 'https://mmzenkin-afk.github.io/game-site/TeardownCity-Windows-v1.0.zip';
+  var EDITING = location.protocol === 'file:' || /[?&#]edit\b/.test(location.search + location.hash);
 
   var downloadBtn = document.getElementById('downloadBtn');
   var downloadLink = document.getElementById('downloadLink');
@@ -458,6 +484,11 @@
     el.textContent = defaults[name];
   });
 
+  document.body.classList.toggle('editing', EDITING);
+  if (!EDITING) {
+    Object.keys(fieldEls).forEach(function (k) { fieldEls[k].removeAttribute('contenteditable'); });
+  }
+
   var storageOk = true;
   try {
     localStorage.setItem(KEY + '-probe', '1');
@@ -484,7 +515,7 @@
     return { ok: true, url: u.href, host: u.hostname };
   }
 
-  var state = { fields: {}, link: '' };
+  var state = { fields: {}, link: DEFAULT_LINK };
 
   if (storageOk) {
     try {
@@ -503,8 +534,12 @@
           });
         }
         if (typeof raw.link === 'string') {
-          var stored = parseLink(raw.link);
-          if (stored.ok) state.link = stored.url;
+          if (raw.link === '') {
+            state.link = '';
+          } else {
+            var stored = parseLink(raw.link);
+            state.link = stored.ok ? stored.url : '';
+          }
         }
       }
     } catch (e) { /* сохранённые данные повреждены — остаёмся на тексте-примере */ }
@@ -518,9 +553,9 @@
 
   function updateStorageNote() {
     if (storageOk) {
-      storageNote.textContent = 'Правки сохраняются только в этом браузере — на других устройствах страница останется с текстом-примером.';
+      storageNote.textContent = 'Правки сохраняются в этом браузере. Чтобы изменить страницу для всех, скачай её с правками и загрузи на GitHub.';
     } else {
-      storageNote.textContent = 'В этом окне правки не сохраняются после перезагрузки — открой файл в браузере, чтобы они запомнились.';
+      storageNote.textContent = 'В этом окне правки не сохраняются после перезагрузки — открой страницу в обычном браузере, чтобы они запомнились.';
     }
   }
 
@@ -648,7 +683,7 @@
   });
 
   resetBtn.addEventListener('click', function () {
-    state = { fields: {}, link: '' };
+    state = { fields: {}, link: DEFAULT_LINK };
     Object.keys(defaults).forEach(function (k) {
       lastGood[k] = defaults[k];
       fieldEls[k].textContent = defaults[k];
