@@ -22,7 +22,7 @@
 <div class="bar">
   <a href="app.html#library">← В библиотеку</a>
   <strong id="gameTitle">Игра в браузере</strong>
-  <span class="sp" id="hint">Игра открывается с общего хранилища сайта</span>
+  <span class="sp" id="hint">Игра загружается с общего хранилища сайта</span>
 </div>
 <div class="stage" id="stage">
   <div class="msg" id="msg">Загружаю игру…</div>
@@ -46,6 +46,10 @@
     return;
   }
 
+  function encodePath(path) {
+    return String(path).split('/').map(encodeURIComponent).join('/');
+  }
+
   fetch(SUPABASE_URL + '/rest/v1/games?id=eq.' + encodeURIComponent(id) + '&select=title,kind,html_path', {
     headers: { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + SUPABASE_KEY }
   }).then(function (r) {
@@ -56,14 +60,29 @@
     if (!g) { fail('Игра не найдена — возможно, её убрали из магазина.'); return; }
     if (g.title) { titleEl.textContent = g.title; document.title = g.title + ' — игра в браузере'; }
     if (!g.html_path) { fail('У этой игры нет HTML-версии для запуска в браузере — скачай архив из библиотеки.'); return; }
-    var url = SUPABASE_URL + '/storage/v1/object/public/' + BUCKET + '/' + String(g.html_path).split('/').map(encodeURIComponent).join('/');
-    var frame = document.createElement('iframe');
-    frame.title = g.title || 'Игра';
-    frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-pointer-lock allow-downloads');
-    frame.addEventListener('load', function () { msg.hidden = true; });
-    frame.src = url;
-    stage.appendChild(frame);
-    setTimeout(function () { if (!msg.hidden) fail('Игра не загрузилась. Обнови страницу или проверь интернет.'); }, 15000);
+    var htmlPath = String(g.html_path);
+    var dirPath = htmlPath.indexOf('/') !== -1 ? htmlPath.slice(0, htmlPath.lastIndexOf('/') + 1) : '';
+    var base = SUPABASE_URL + '/storage/v1/object/public/' + BUCKET + '/' + encodePath(dirPath);
+    var htmlUrl = SUPABASE_URL + '/storage/v1/object/public/' + BUCKET + '/' + encodePath(htmlPath);
+    // Хранилище отдаёт HTML как текст (так безопаснее), поэтому подгружаем разметку
+    // и открываем игру через srcdoc, а ресурсы (js, css, картинки) грузятся с хранилища по <base>.
+    fetch(htmlUrl).then(function (r) {
+      if (!r.ok) throw new Error('html ' + r.status);
+      return r.text();
+    }).then(function (text) {
+      var baseTag = '<base href="' + base.replace(/"/g, '%22') + '">';
+      var html = text;
+      if (/<head[^>]*>/i.test(html)) html = html.replace(/<head[^>]*>/i, function (m) { return m + baseTag; });
+      else if (/<html[^>]*>/i.test(html)) html = html.replace(/<html[^>]*>/i, function (m) { return m + '<head>' + baseTag + '</head>'; });
+      else html = baseTag + html;
+      var frame = document.createElement('iframe');
+      frame.title = g.title || 'Игра';
+      frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-modals allow-popups allow-pointer-lock allow-downloads');
+      frame.addEventListener('load', function () { msg.hidden = true; });
+      frame.srcdoc = html;
+      stage.appendChild(frame);
+      setTimeout(function () { if (!msg.hidden) fail('Игра не загрузилась. Обнови страницу или проверь интернет.'); }, 15000);
+    });
   }).catch(function () {
     fail('Не удалось загрузить игру: проверь интернет и обнови страницу.');
   });
