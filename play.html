@@ -22,7 +22,7 @@
 <div class="bar">
   <a href="app.html#library">← В библиотеку</a>
   <strong id="gameTitle">Игра в браузере</strong>
-  <span class="sp" id="hint"></span>
+  <span class="sp" id="hint">Игра открывается с общего хранилища сайта</span>
 </div>
 <div class="stage" id="stage">
   <div class="msg" id="msg">Загружаю игру…</div>
@@ -30,54 +30,42 @@
 <script>
 (function () {
   'use strict';
+  var SUPABASE_URL = 'https://kybaghqbciofaskewzaz.supabase.co';
+  var SUPABASE_KEY = 'sb_publishable_M_lvy_LxYXGw1a6UgRRVVA_q226TnIO';
+  var BUCKET = 'game-files';
   var params = new URLSearchParams(location.search);
-  var id = params.get('id') || '';
+  var id = params.get('game') || '';
   var msg = document.getElementById('msg');
   var stage = document.getElementById('stage');
-  var hint = document.getElementById('hint');
+  var titleEl = document.getElementById('gameTitle');
 
-  function fail(text) {
-    msg.textContent = text;
-    msg.hidden = false;
-  }
+  function fail(text) { msg.textContent = text; msg.hidden = false; }
 
-  if (!/^own-[a-z0-9]+$/.test(id)) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
     fail('Игра не выбрана. Открой библиотеку и нажми «Играть в браузере» у нужной HTML-игры.');
     return;
   }
-  if (!('serviceWorker' in navigator) || location.protocol === 'file:') {
-    fail('Запуск HTML-игр работает только на сайте по https (например, на github.io). Здесь нажми «Скачать» в библиотеке и открой index.html из архива вручную.');
-    return;
-  }
 
-  function start() {
+  fetch(SUPABASE_URL + '/rest/v1/games?id=eq.' + encodeURIComponent(id) + '&select=title,kind,html_path', {
+    headers: { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + SUPABASE_KEY }
+  }).then(function (r) {
+    if (!r.ok) throw new Error('http ' + r.status);
+    return r.json();
+  }).then(function (rows) {
+    var g = Array.isArray(rows) ? rows[0] : null;
+    if (!g) { fail('Игра не найдена — возможно, её убрали из магазина.'); return; }
+    if (g.title) { titleEl.textContent = g.title; document.title = g.title + ' — игра в браузере'; }
+    if (!g.html_path) { fail('У этой игры нет HTML-версии для запуска в браузере — скачай архив из библиотеки.'); return; }
+    var url = SUPABASE_URL + '/storage/v1/object/public/' + BUCKET + '/' + String(g.html_path).split('/').map(encodeURIComponent).join('/');
     var frame = document.createElement('iframe');
-    frame.title = 'Игра';
+    frame.title = g.title || 'Игра';
     frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-pointer-lock allow-downloads');
     frame.addEventListener('load', function () { msg.hidden = true; });
-    frame.src = '__zipgame/' + encodeURIComponent(id) + '/index.html';
+    frame.src = url;
     stage.appendChild(frame);
-    hint.textContent = 'Если игра не запустилась — обнови страницу';
-    setTimeout(function () { if (!msg.hidden) fail('Игра не загрузилась. Проверь, что ZIP загружен в этом же браузере, и обнови страницу.'); }, 6000);
-  }
-
-  navigator.serviceWorker.register('sw.js').then(function () {
-    return navigator.serviceWorker.ready;
-  }).then(function () {
-    if (navigator.serviceWorker.controller) { start(); return; }
-    var reloaded = false;
-    navigator.serviceWorker.addEventListener('controllerchange', function () {
-      if (reloaded) return;
-      reloaded = true;
-      location.reload();
-    });
-    setTimeout(function () {
-      if (reloaded) return;
-      if (navigator.serviceWorker.controller) { start(); }
-      else fail('Не получилось запустить игру: сервис-воркер ещё не активировался. Обнови страницу.');
-    }, 2500);
+    setTimeout(function () { if (!msg.hidden) fail('Игра не загрузилась. Обнови страницу или проверь интернет.'); }, 15000);
   }).catch(function () {
-    fail('Не получилось запустить игру: браузер не поддерживает сервис-воркеры или запуск заблокирован.');
+    fail('Не удалось загрузить игру: проверь интернет и обнови страницу.');
   });
 })();
 </script>

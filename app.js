@@ -1,41 +1,26 @@
 (function () {
   'use strict';
 
-  var KEY = 'multitool-platform-v1';
+  var SUPABASE_URL = 'https://kybaghqbciofaskewzaz.supabase.co';
+  var SUPABASE_KEY = 'sb_publishable_M_lvy_LxYXGw1a6UgRRVVA_q226TnIO';
+  var STORAGE_BUCKET = 'game-files';
+  var TEARDOWN_ID = '11111111-1111-4111-8111-111111111111';
+  var SESSION_KEY = 'multitool-platform-session-v1';
   var ROUND_MS = 20000;
   var SPARK_REWARD = 2;
+  var MAX_UPLOAD = 45 * 1024 * 1024;
 
-  var BASE_GAMES = [{
-    id: 'teardown-city',
-    title: 'Teardown City',
-    desc: 'Песочница с разрушаемой физикой от первого лица: кувалда, дробовик, РПГ и гравипушка, город, деревня и смена погоды.',
-    url: 'TeardownCity-Windows-v1.0.zip',
-    price: 0,
-    own: true,
-    cover: 'screenshots/screen-city.jpg',
-    kind: 'unity',
-    size: 33213279
-  }, {
-    id: 'demo-runner',
-    title: 'Неоновый бегун',
-    desc: 'Демо-карточка для витрины: пример платной игры за валюту. Файла для скачивания у неё пока нет — она показывает, как устроена покупка.',
-    url: '',
-    price: 5,
-    own: false,
-    demo: true
-  }, {
-    id: 'demo-garden',
-    title: 'Пиксельный огород',
-    desc: 'Ещё одна демо-карточка подороже: пример игры за 20 валюты. Файла для скачивания тоже нет.',
-    url: '',
-    price: 20,
-    own: false,
-    demo: true
-  }];
-
-  function freshState() {
-    return { currency: 'искр', account: null, balance: 0, streak: { lastClaim: '', count: 0 }, library: ['teardown-city'], games: [] };
-  }
+  var state = {
+    session: null,
+    profile: null,
+    games: [],
+    purchases: [],
+    currency: 'искр',
+    catalogLoaded: false,
+    catalogError: false,
+    storageOk: true
+  };
+  try { localStorage.setItem('multitool-probe', '1'); localStorage.removeItem('multitool-probe'); } catch (e) { state.storageOk = false; }
 
   function esc(s) {
     return String(s == null ? '' : s)
@@ -43,29 +28,13 @@
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
-  function parseHttpUrl(raw) {
-    var s = String(raw == null ? '' : raw).trim();
-    if (!s || /\s/.test(s)) return null;
-    var candidate = s;
-    if (!/^[a-z][a-z0-9+.-]*:/i.test(candidate) && /^[^\s/:]+\.[^\s/]+/.test(candidate)) candidate = 'https://' + candidate;
-    var u = null;
-    try { u = new URL(candidate); } catch (e) { u = null; }
-    if (!u || (u.protocol !== 'https:' && u.protocol !== 'http:')) return null;
-    if (!u.hostname || (u.hostname.indexOf('.') === -1 && u.hostname !== 'localhost')) return null;
-    return u.href;
-  }
-
-  /* ── Файлы: ZIP-разбор, типы сборок, IndexedDB ──── */
-
-  var DB_NAME = 'multitool-files-v1';
-  var MAX_FILE_BYTES = 200 * 1024 * 1024;
-
   function kindLabel(kind) {
     if (kind === 'unity') return 'Unity · Windows';
     if (kind === 'html') return 'HTML-игра';
     if (kind === 'android') return 'Android';
     if (kind === 'windows') return 'Windows';
     if (kind === 'archive') return 'Архив';
+    if (kind === 'demo') return 'Демо';
     return 'по ссылке';
   }
 
@@ -80,6 +49,52 @@
     if (!s) return '';
     return s.charAt(0).toUpperCase() + s.slice(1);
   }
+
+  function parseHttpUrl(raw) {
+    var s = String(raw == null ? '' : raw).trim();
+    if (!s || /\s/.test(s)) return null;
+    var candidate = s;
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(candidate) && /^[^\s/:]+\.[^\s/]+/.test(candidate)) candidate = 'https://' + candidate;
+    var u = null;
+    try { u = new URL(candidate); } catch (e) { u = null; }
+    if (!u || (u.protocol !== 'https:' && u.protocol !== 'http:')) return null;
+    if (!u.hostname || (u.hostname.indexOf('.') === -1 && u.hostname !== 'localhost')) return null;
+    return u.href;
+  }
+
+  function uuid() {
+    try {
+      if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+      if (window.crypto && crypto.getRandomValues) {
+        var b = new Uint8Array(16);
+        crypto.getRandomValues(b);
+        b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
+        var h = [];
+        for (var i = 0; i < 16; i++) h.push(('0' + b[i].toString(16)).slice(-2));
+        return h.slice(0, 4).join('') + '-' + h.slice(4, 6).join('') + '-' + h.slice(6, 8).join('') + '-' + h.slice(8, 10).join('') + '-' + h.slice(10, 16).join('');
+      }
+    } catch (e) {}
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+      var r = Math.random() * 16 | 0; var v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+
+  function safeFileName(name) {
+    var s = String(name || '').replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '').slice(-90);
+    if (!s || s === '.' || s === '..') s = 'game';
+    if (!/\.[A-Za-z0-9]{1,5}$/.test(s)) s += '.zip';
+    return s;
+  }
+
+  function storagePublicUrl(path, downloadName) {
+    var encoded = String(path).split('/').map(encodeURIComponent).join('/');
+    var u = SUPABASE_URL + '/storage/v1/object/public/' + STORAGE_BUCKET + '/' + encoded;
+    if (downloadName) u += '?download=' + encodeURIComponent(downloadName);
+    return u;
+  }
+
+  /* ── Разбор ZIP и определение типа сборки ───────── */
 
   function readZipEntries(buffer) {
     try {
@@ -175,7 +190,7 @@
     var total = 0;
     var chain = Promise.resolve();
     var picked = [];
-    for (var i = 0; i < entries.length && picked.length < 1200; i++) {
+    for (var i = 0; i < entries.length && picked.length < 250; i++) {
       var e = entries[i];
       var name = e.name.replace(/\\/g, '/').replace(/^\.?\/+/, '');
       if (!name || /\/$/.test(name)) continue;
@@ -183,9 +198,9 @@
       var rel = prefix ? name.slice(prefix.length) : name;
       if (!rel || rel.charAt(0) === '/' || rel.indexOf('..') !== -1) continue;
       if (/^__MACOSX\//.test(name) || /(^|\/)\.DS_Store$/.test(name)) continue;
-      if (e.size > 80 * 1024 * 1024) continue;
+      if (e.size > 25 * 1024 * 1024) continue;
       total += e.size;
-      if (total > 220 * 1024 * 1024) return Promise.reject(new Error('too big'));
+      if (total > 38 * 1024 * 1024) return Promise.reject(new Error('too big'));
       picked.push({ entry: e, rel: rel });
     }
     picked.forEach(function (item) {
@@ -198,148 +213,173 @@
     return chain.then(function () { return out; });
   }
 
-  function openFilesDb() {
-    return new Promise(function (resolve, reject) {
-      if (typeof indexedDB === 'undefined') { reject(new Error('no idb')); return; }
-      var req = null;
-      try { req = indexedDB.open(DB_NAME, 1); } catch (e) { reject(e); return; }
-      req.onupgradeneeded = function () {
-        var db = req.result;
-        if (!db.objectStoreNames.contains('zips')) db.createObjectStore('zips', { keyPath: 'gameId' });
-        if (!db.objectStoreNames.contains('files')) db.createObjectStore('files', { keyPath: ['gameId', 'path'] });
-      };
-      req.onsuccess = function () { resolve(req.result); };
-      req.onerror = function () { reject(req.error || new Error('idb open failed')); };
-    });
+  /* ── Работа с Supabase: сессия, REST, Storage ───── */
+
+  function restHeaders(token, extra) {
+    var h = { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + (token || SUPABASE_KEY) };
+    if (extra) { for (var k in extra) { if (Object.prototype.hasOwnProperty.call(extra, k)) h[k] = extra[k]; } }
+    return h;
   }
 
-  function idbPutZip(gameId, name, blob) {
-    return openFilesDb().then(function (db) {
-      return new Promise(function (resolve, reject) {
-        var tx = db.transaction('zips', 'readwrite');
-        tx.objectStore('zips').put({ gameId: gameId, name: name, blob: blob });
-        tx.oncomplete = function () { db.close(); resolve(); };
-        tx.onerror = function () { db.close(); reject(tx.error); };
-        tx.onabort = function () { db.close(); reject(tx.error); };
-      });
-    });
+  function setSession(data) {
+    if (!data || !data.access_token || !data.user) return false;
+    state.session = {
+      access_token: data.access_token,
+      refresh_token: data.refresh_token || '',
+      expires_at: Date.now() + (Number(data.expires_in) || 3600) * 1000,
+      user: { id: data.user.id, email: data.user.email || '' }
+    };
+    try { if (state.storageOk) localStorage.setItem(SESSION_KEY, JSON.stringify(state.session)); } catch (e) {}
+    return state.session;
   }
 
-  function idbGetZip(gameId) {
-    return openFilesDb().then(function (db) {
-      return new Promise(function (resolve, reject) {
-        var tx = db.transaction('zips', 'readonly');
-        var rq = tx.objectStore('zips').get(gameId);
-        rq.onsuccess = function () { db.close(); resolve(rq.result || null); };
-        rq.onerror = function () { db.close(); reject(rq.error); };
-      });
-    });
+  function clearLocalSession() {
+    state.session = null;
+    state.profile = null;
+    state.purchases = [];
+    try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
   }
 
-  function idbPutFiles(gameId, records) {
-    return openFilesDb().then(function (db) {
-      return new Promise(function (resolve, reject) {
-        var tx = db.transaction('files', 'readwrite');
-        var store = tx.objectStore('files');
-        for (var i = 0; i < records.length; i++) {
-          store.put({ gameId: gameId, path: records[i].path, type: records[i].type, bytes: records[i].bytes });
-        }
-        tx.oncomplete = function () { db.close(); resolve(); };
-        tx.onerror = function () { db.close(); reject(tx.error); };
-        tx.onabort = function () { db.close(); reject(tx.error); };
-      });
-    });
-  }
-
-  function idbDeleteGame(gameId) {
-    return openFilesDb().then(function (db) {
-      return new Promise(function (resolve) {
-        try {
-          var tx = db.transaction(['zips', 'files'], 'readwrite');
-          tx.objectStore('zips').delete(gameId);
-          tx.objectStore('files').delete(IDBKeyRange.bound([gameId, ''], [gameId, '\uffff']));
-          tx.oncomplete = function () { db.close(); resolve(); };
-          tx.onerror = function () { db.close(); resolve(); };
-        } catch (e) { db.close(); resolve(); }
-      });
-    }).catch(function () {});
-  }
-
-  function idbReset() {
-    return openFilesDb().then(function (db) {
-      return new Promise(function (resolve) {
-        try {
-          var tx = db.transaction(['zips', 'files'], 'readwrite');
-          tx.objectStore('zips').clear();
-          tx.objectStore('files').clear();
-          tx.oncomplete = function () { db.close(); resolve(); };
-          tx.onerror = function () { db.close(); resolve(); };
-        } catch (e) { db.close(); resolve(); }
-      });
-    }).catch(function () {});
-  }
-
-  var storageOk = true;
-  try { localStorage.setItem(KEY + '-probe', '1'); localStorage.removeItem(KEY + '-probe'); } catch (e) { storageOk = false; }
-
-  var state = freshState();
-
-  if (storageOk) {
+  async function ensureSession() {
+    if (!state.session) return null;
+    if (Date.now() < state.session.expires_at - 60000) return state.session;
+    if (!state.session.refresh_token) { clearLocalSession(); return null; }
     try {
-      var raw = JSON.parse(localStorage.getItem(KEY) || 'null');
-      if (raw && typeof raw === 'object') {
-        if (typeof raw.currency === 'string' && raw.currency.trim()) state.currency = raw.currency.trim().slice(0, 24);
-        if (raw.account && typeof raw.account === 'object' && typeof raw.account.name === 'string' && raw.account.name.trim()) {
-          state.account = { name: raw.account.name.slice(0, 40), email: String(raw.account.email || '').slice(0, 80), createdAt: String(raw.account.createdAt || '') };
-        }
-        if (typeof raw.balance === 'number' && isFinite(raw.balance) && raw.balance >= 0) state.balance = Math.floor(raw.balance);
-        if (raw.streak && typeof raw.streak === 'object') {
-          state.streak = {
-            lastClaim: typeof raw.streak.lastClaim === 'string' ? raw.streak.lastClaim : '',
-            count: typeof raw.streak.count === 'number' && raw.streak.count >= 0 ? Math.floor(raw.streak.count) : 0
-          };
-        }
-        if (Array.isArray(raw.library)) {
-          state.library = raw.library.filter(function (x) { return typeof x === 'string'; });
-        }
-        if (Array.isArray(raw.games)) {
-          state.games = raw.games
-            .filter(function (g) { return g && typeof g.id === 'string' && /^own-[a-z0-9]+$/.test(g.id) && typeof g.title === 'string'; })
-            .map(function (g) {
-              return {
-                id: g.id,
-                title: String(g.title).slice(0, 60),
-                desc: String(g.desc || '').slice(0, 200),
-                url: String(g.url || ''),
-                price: Math.max(0, Math.floor(Number(g.price) || 0)),
-                own: true,
-                createdAt: Number(g.createdAt) || Date.now()
-              };
-            })
-            .filter(function (g) { return parseHttpUrl(g.url) !== null; });
-        }
+      var res = await fetch(SUPABASE_URL + '/auth/v1/token?grant_type=refresh_token', {
+        method: 'POST',
+        headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh_token: state.session.refresh_token })
+      });
+      if (!res.ok) throw new Error('refresh failed');
+      var data = await res.json();
+      if (!setSession(data)) throw new Error('refresh bad payload');
+      return state.session;
+    } catch (e) {
+      clearLocalSession();
+      return null;
+    }
+  }
+
+  function authErrorText(data, status) {
+    var code = (data && (data.error_code || data.code || data.error)) || '';
+    var msg = (data && (data.msg || data.error_description || data.message)) || '';
+    if (code === 'invalid_credentials' || /Invalid login credentials/i.test(msg)) return 'Неверная почта или пароль.';
+    if (code === 'email_exists' || code === 'user_already_exists' || /already (been )?registered/i.test(msg)) return 'Такая почта уже зарегистрирована — попробуй войти.';
+    if (code === 'weak_password' || /password should be/i.test(msg)) return 'Пароль слишком простой: минимум 6 символов.';
+    if (code === 'email_address_invalid' || /invalid.*email/i.test(msg)) return 'Похоже, почта указана неверно.';
+    if (code === 'over_request_rate_limit' || status === 429) return 'Слишком много попыток — подожди минутку и повтори.';
+    if (code === 'email_not_confirmed') return 'Почта ещё не подтверждена — проверь письмо.';
+    return 'Не получилось: ' + (msg || ('код ' + status));
+  }
+
+  async function loadCatalog() {
+    var res = await fetch(SUPABASE_URL + '/rest/v1/games?select=*&order=created_at.asc', { headers: restHeaders() });
+    if (!res.ok) throw new Error('catalog ' + res.status);
+    var data = await res.json();
+    state.games = Array.isArray(data) ? data : [];
+    state.catalogLoaded = true;
+    state.catalogError = false;
+  }
+
+  async function loadSettings() {
+    var res = await fetch(SUPABASE_URL + '/rest/v1/app_settings?select=key,value', { headers: restHeaders() });
+    if (!res.ok) return;
+    var data = await res.json();
+    if (Array.isArray(data)) {
+      for (var i = 0; i < data.length; i++) {
+        if (data[i].key === 'currency' && data[i].value) state.currency = String(data[i].value);
       }
-    } catch (e) { /* повреждённые данные — начинаем с чистого состояния */ }
-  }
-  if (state.library.indexOf('teardown-city') === -1) state.library.unshift('teardown-city');
-
-  function save() {
-    if (!storageOk) return;
-    try { localStorage.setItem(KEY, JSON.stringify(state)); }
-    catch (e) { storageOk = false; }
+    }
   }
 
-  function catalog() { return BASE_GAMES.concat(state.games); }
-
-  function findGame(id) {
-    var all = catalog();
-    for (var i = 0; i < all.length; i++) { if (all[i].id === id) return all[i]; }
-    return null;
+  async function loadProfile() {
+    if (!state.session) { state.profile = null; return; }
+    var s = await ensureSession();
+    if (!s) { state.profile = null; return; }
+    var res = await fetch(SUPABASE_URL + '/rest/v1/profiles?id=eq.' + encodeURIComponent(s.user.id) + '&select=*', { headers: restHeaders(s.access_token) });
+    if (!res.ok) throw new Error('profile ' + res.status);
+    var data = await res.json();
+    state.profile = (Array.isArray(data) && data.length) ? data[0] : null;
   }
 
-  function isOwned(id) { return state.library.indexOf(id) !== -1; }
+  async function loadPurchases() {
+    if (!state.session) { state.purchases = []; return; }
+    var s = await ensureSession();
+    if (!s) { state.purchases = []; return; }
+    var res = await fetch(SUPABASE_URL + '/rest/v1/purchases?select=game_id', { headers: restHeaders(s.access_token) });
+    if (!res.ok) throw new Error('purchases ' + res.status);
+    var data = await res.json();
+    state.purchases = Array.isArray(data) ? data.map(function (r) { return r.game_id; }) : [];
+  }
 
-  /* ── Уведомления и верхняя панель ───────────────── */
+  async function rpc(name, args) {
+    var s = await ensureSession();
+    if (!s) throw new Error('auth');
+    var res = await fetch(SUPABASE_URL + '/rest/v1/rpc/' + name, {
+      method: 'POST',
+      headers: restHeaders(s.access_token, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify(args || {})
+    });
+    var data = null;
+    try { data = await res.json(); } catch (e) {}
+    if (!res.ok) throw new Error((data && (data.message || data.msg)) || ('rpc ' + res.status));
+    return data;
+  }
+
+  async function uploadToStorage(path, blob, contentType) {
+    var s = await ensureSession();
+    if (!s) throw new Error('auth');
+    var encoded = String(path).split('/').map(encodeURIComponent).join('/');
+    var res = await fetch(SUPABASE_URL + '/storage/v1/object/' + STORAGE_BUCKET + '/' + encoded, {
+      method: 'POST',
+      headers: restHeaders(s.access_token, { 'Content-Type': contentType || 'application/octet-stream', 'x-upsert': 'true' }),
+      body: blob
+    });
+    if (!res.ok) {
+      var t = '';
+      try { t = await res.text(); } catch (e) {}
+      throw new Error('upload ' + res.status + ' ' + t);
+    }
+    return true;
+  }
+
+  async function deleteStorageObjects(paths) {
+    paths = (paths || []).filter(Boolean);
+    if (!paths.length || !state.session) return;
+    try {
+      var s = await ensureSession();
+      if (!s) return;
+      await fetch(SUPABASE_URL + '/storage/v1/object/' + STORAGE_BUCKET, {
+        method: 'DELETE',
+        headers: restHeaders(s.access_token, { 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ prefixes: paths })
+      });
+    } catch (e) {}
+  }
+
+  async function insertGame(row) {
+    var s = await ensureSession();
+    if (!s) throw new Error('auth');
+    var res = await fetch(SUPABASE_URL + '/rest/v1/games', {
+      method: 'POST',
+      headers: restHeaders(s.access_token, { 'Content-Type': 'application/json', Prefer: 'return=representation' }),
+      body: JSON.stringify(row)
+    });
+    if (!res.ok) {
+      var t = '';
+      try { t = await res.text(); } catch (e) {}
+      throw new Error('insert ' + res.status + ' ' + t);
+    }
+    return await res.json();
+  }
+
+  /* ── Утилиты интерфейса ─────────────────────────── */
+
+  function isOwned(id) { return state.purchases.indexOf(id) !== -1; }
+  function isDemo(g) { return !!g.is_demo; }
+  function isMine(g) { return !!(g && state.session && g.author && g.author === state.session.user.id); }
+  function gameUrl(g) { return String(g.url || ''); }
+  function gameKind(g) { return isDemo(g) ? 'demo' : (g.kind || 'link'); }
 
   var toastTimer = 0;
   function toast(msg) {
@@ -348,17 +388,19 @@
     t.textContent = msg;
     t.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { t.hidden = true; }, 3400);
+    toastTimer = setTimeout(function () { t.hidden = true; }, 3600);
   }
 
   function updateChrome() {
+    var bal = state.profile ? state.profile.balance : 0;
     var bc = document.getElementById('balanceChip');
-    if (bc) bc.textContent = String(state.balance);
+    if (bc) bc.textContent = String(bal);
     Array.prototype.forEach.call(document.querySelectorAll('[data-currency]'), function (n) { n.textContent = state.currency; });
     var wb = document.getElementById('walletBalance');
-    if (wb) wb.textContent = String(state.balance);
+    if (wb) wb.textContent = String(bal);
     var warn = document.getElementById('storageWarn');
-    if (warn) warn.hidden = storageOk;
+    if (warn) warn.hidden = state.storageOk;
+    document.body.classList.toggle('is-guest', !state.session);
   }
 
   /* ── Вкладки ────────────────────────────────────── */
@@ -368,6 +410,7 @@
 
   function currentView() {
     var h = (location.hash || '').replace(/^#/, '');
+    if (h.indexOf('reset=') === 0) return 'account';
     return VIEWS.indexOf(h) >= 0 ? h : 'shop';
   }
 
@@ -385,7 +428,7 @@
     window.scrollTo(0, 0);
   }
 
-  /* ── Магазин ────────────────────────────────────── */
+  /* ── Магазин и библиотека ───────────────────────── */
 
   function priceHtml(price) {
     if (price > 0) return '<span class="price">' + price + ' ' + esc(state.currency) + '</span>';
@@ -393,27 +436,41 @@
   }
 
   function coverHtml(g) {
-    if (g.cover) {
-      return '<img class="card-cover" src="' + esc(g.cover) + '" alt="Обложка игры «' + esc(g.title) + '»" loading="lazy">';
+    if (g.id === TEARDOWN_ID) {
+      return '<img class="card-cover" src="screenshots/screen-city.jpg" alt="Обложка игры «' + esc(g.title) + '»" loading="lazy">';
     }
-    var letter = esc((String(g.title).trim().charAt(0) || '?').toUpperCase());
+    var letter = esc((String(g.title || '?').trim().charAt(0) || '?').toUpperCase());
     return '<div class="card-cover card-cover--plain" aria-hidden="true">' + letter + '</div>';
   }
 
   function kindHtml(g) {
-    if (!g.kind || g.kind === 'link' || g.demo) return '';
+    if (isDemo(g) || !g.kind || g.kind === 'link') return '';
     var s = kindLabel(g.kind);
-    if (g.size) s += ' · ' + formatSize(g.size);
+    if (g.file_size) s += ' · ' + formatSize(g.file_size);
     return '<p class="card-kind">' + esc(s) + '</p>';
+  }
+
+  function downloadHref(g) {
+    if (g.file_path) return storagePublicUrl(g.file_path, g.file_name || '');
+    return gameUrl(g);
   }
 
   function renderShop() {
     var list = document.getElementById('shopList');
     if (!list) return;
-    var all = catalog();
+    var notice = document.getElementById('shopNotice');
+    if (state.catalogError) {
+      list.innerHTML = '<li class="empty" style="grid-column:1/-1">Не удалось загрузить каталог — проверь интернет и обнови страницу.</li>';
+      return;
+    }
+    if (!state.catalogLoaded && !state.games.length) {
+      list.innerHTML = '<li class="empty" style="grid-column:1/-1">Загружаю игры…</li>';
+      return;
+    }
     var html = '';
-    for (var i = 0; i < all.length; i++) {
-      var g = all[i];
+    for (var i = 0; i < state.games.length; i++) {
+      var g = state.games[i];
+      var mine = isMine(g);
       var actions;
       if (isOwned(g.id)) {
         actions = '<span class="owned-tag">В библиотеке</span><a class="btn btn-ghost btn-small" href="#library">Открыть библиотеку</a>';
@@ -424,77 +481,119 @@
       html += '<li class="card" data-game="' + esc(g.id) + '">'
         + coverHtml(g)
         + '<div class="card-body">'
-        + '<div class="card-top"><h3>' + esc(g.title) + (g.own ? '<span class="tag-own">твоя игра</span>' : '') + (g.demo ? '<span class="tag-own tag-demo">демо</span>' : '') + '</h3>' + priceHtml(g.price) + '</div>'
+        + '<div class="card-top"><h3>' + esc(g.title) + (mine ? '<span class="tag-own">твоя игра</span>' : '') + (isDemo(g) ? '<span class="tag-own tag-demo">демо</span>' : '') + '</h3>' + priceHtml(g.price) + '</div>'
         + kindHtml(g)
-        + (g.desc ? '<p class="card-desc">' + esc(g.desc) + '</p>' : '')
+        + (g.description ? '<p class="card-desc">' + esc(g.description) + '</p>' : '')
         + '<div class="card-actions">' + actions + '</div>'
         + '</div></li>';
     }
+    if (!html) html = '<li class="empty" style="grid-column:1/-1">В магазине пока нет игр — стань первой, кто выложит свою.</li>';
     list.innerHTML = html;
-    var notice = document.getElementById('shopNotice');
-    if (notice && notice.getAttribute('data-sticky') !== '1') { notice.hidden = true; notice.textContent = ''; }
+    if (notice && !notice.getAttribute('data-manual')) { notice.hidden = true; notice.textContent = ''; }
   }
 
   function showShopNotice(text) {
     var notice = document.getElementById('shopNotice');
     if (!notice) return;
+    notice.setAttribute('data-manual', '1');
     notice.textContent = text;
     notice.hidden = false;
   }
 
-  function buyGame(id) {
-    var g = findGame(id);
-    if (!g || isOwned(g.id)) return;
-    if (!state.account) {
-      showShopNotice('Чтобы покупать игры, сначала создай аккаунт в разделе «Аккаунт» — это займёт полминуты.');
-      return;
-    }
-    if (state.balance < g.price) {
-      showShopNotice('Не хватает ' + (g.price - state.balance) + ' ' + state.currency + ': на балансе ' + state.balance + '. Заработай валюту в разделе «Аккаунт» — там мини-игра и награда за серию входов.');
-      return;
-    }
-    state.balance -= g.price;
-    state.library.push(g.id);
-    save();
-    renderAll();
-    toast(g.price > 0 ? ('«' + g.title + '» куплена — она уже в библиотеке.') : ('«' + g.title + '» добавлена в библиотеку.'));
-  }
-
-  /* ── Библиотека ─────────────────────────────────── */
-
   function renderLibrary() {
     var list = document.getElementById('libraryList');
     var empty = document.getElementById('libraryEmpty');
+    var lead = document.getElementById('libraryLead');
     if (!list) return;
+    if (!state.session) {
+      list.innerHTML = '';
+      if (lead) lead.textContent = 'Библиотека привязана к аккаунту: создай его или войди — и он появится здесь.';
+      if (empty) {
+        empty.innerHTML = '<button class="btn btn-primary" type="button" data-action="goto-account">Войти или создать аккаунт</button>';
+        empty.hidden = false;
+      }
+      return;
+    }
+    if (lead) lead.textContent = 'Игры, которые ты получила или купила. Всё, что здесь есть, можно скачать.';
     var html = '';
     var count = 0;
-    var all = catalog();
-    for (var i = 0; i < all.length; i++) {
-      var g = all[i];
+    for (var i = 0; i < state.games.length; i++) {
+      var g = state.games[i];
       if (!isOwned(g.id)) continue;
       count++;
+      var mine = isMine(g);
       var actions;
-      if (g.demo) {
+      if (isDemo(g)) {
         actions = '<span class="owned-note">Демо-карточка: файла для скачивания пока нет</span>';
-      } else if (g.fileName) {
-        actions = '<button class="btn btn-primary btn-small" type="button" data-action="download-local" data-id="' + esc(g.id) + '">Скачать</button>';
-        if (g.kind === 'html') {
-          actions += '<button class="btn btn-ghost btn-small" type="button" data-action="play-html" data-id="' + esc(g.id) + '">Играть в браузере</button>';
-        }
       } else {
-        actions = '<a class="btn btn-primary btn-small" href="' + esc(g.url) + '" target="_blank" rel="noopener">Скачать</a>';
+        var href = downloadHref(g);
+        actions = href ? '<a class="btn btn-primary btn-small" href="' + esc(href) + '" target="_blank" rel="noopener">Скачать</a>' : '<span class="owned-note">Ссылка на скачивание не указана</span>';
+        if (gameKind(g) === 'html' && g.html_path) {
+          actions += '<a class="btn btn-ghost btn-small" href="play.html?game=' + encodeURIComponent(g.id) + '" target="_blank" rel="noopener">Играть в браузере</a>';
+        }
       }
       html += '<li class="card" data-game="' + esc(g.id) + '">'
         + coverHtml(g)
         + '<div class="card-body">'
-        + '<div class="card-top"><h3>' + esc(g.title) + (g.own ? '<span class="tag-own">твоя игра</span>' : '') + (g.demo ? '<span class="tag-own tag-demo">демо</span>' : '') + '</h3>' + priceHtml(g.price) + '</div>'
+        + '<div class="card-top"><h3>' + esc(g.title) + (mine ? '<span class="tag-own">твоя игра</span>' : '') + (isDemo(g) ? '<span class="tag-own tag-demo">демо</span>' : '') + '</h3>' + priceHtml(g.price) + '</div>'
         + kindHtml(g)
-        + (g.desc ? '<p class="card-desc">' + esc(g.desc) + '</p>' : '')
+        + (g.description ? '<p class="card-desc">' + esc(g.description) + '</p>' : '')
         + '<div class="card-actions">' + actions + '</div>'
         + '</div></li>';
     }
     list.innerHTML = html;
-    if (empty) empty.hidden = count !== 0;
+    if (empty) {
+      empty.innerHTML = 'В библиотеке пока пусто. Загляни в магазин — и начни с мини-игры в разделе «Аккаунт», чтобы накопить валюту.';
+      empty.hidden = count !== 0;
+    }
+  }
+
+  async function refreshData() {
+    try {
+      await Promise.all([loadCatalog(), loadSettings()]);
+    } catch (e) {
+      state.catalogError = true;
+    }
+    if (state.session) {
+      try {
+        await loadProfile();
+        await loadPurchases();
+      } catch (e) { /* профиль не загрузился — покажем как есть */ }
+    }
+    renderAll();
+  }
+
+  /* ── Покупка ────────────────────────────────────── */
+
+  async function buyGame(id) {
+    var g = state.games.filter(function (x) { return x.id === id; })[0];
+    if (!g || isOwned(id)) return;
+    if (!state.session) {
+      showShopNotice('Чтобы покупать игры, сначала создай аккаунт или войди — это займёт полминуты.');
+      return;
+    }
+    var my = state.profile ? state.profile.balance : 0;
+    if (my < g.price) {
+      showShopNotice('Не хватает ' + (g.price - my) + ' ' + state.currency + ': на балансе ' + my + '. Заработай валюту в разделе «Аккаунт» — там мини-игра и награда за серию входов.');
+      return;
+    }
+    try {
+      var res = await rpc('buy_game', { p_game: id });
+      if (res && res.ok) {
+        if (state.profile) state.profile.balance = res.balance;
+        await loadPurchases();
+        renderAll();
+        toast(g.price > 0 ? ('«' + g.title + '» куплена — она уже в библиотеке.') : ('«' + g.title + '» добавлена в библиотеку.'));
+      } else if (res && res.error === 'insufficient') {
+        showShopNotice('Не хватает ' + res.need + ' ' + state.currency + ': на балансе ' + res.balance + '. Заработай валюту в разделе «Аккаунт» — там мини-игра и награда за серию входов.');
+      } else if (res && res.error === 'owned') {
+        await loadPurchases(); renderAll();
+      } else {
+        toast('Не получилось купить игру — попробуй ещё раз.');
+      }
+    } catch (e) {
+      toast('Не получилось купить игру: проверь интернет и повтори.');
+    }
   }
 
   /* ── Аккаунт ────────────────────────────────────── */
@@ -502,70 +601,85 @@
   function signupHtml() {
     return ''
       + '<div class="view-head"><div><h1 class="page-title" id="accountTitle">Аккаунт</h1>'
-      + '<p class="page-lead">Создай аккаунт, чтобы копить валюту, покупать игры и выкладывать собственные.</p></div></div>'
+      + '<p class="page-lead">Создай аккаунт или войди, чтобы копить валюту, покупать игры и выкладывать собственные — их увидят все посетители сайта.</p></div></div>'
       + '<div class="account-grid">'
-      + '<section class="panel"><h2>Создать аккаунт</h2>'
-      + '<p class="panel-text">Регистрация занимает полминуты и не требует пароля. Аккаунт хранится только в этом браузере.</p>'
+      + '<section class="panel"><h2>Регистрация</h2>'
       + '<form id="signupForm" novalidate>'
       + '<label for="signupName">Имя или ник</label>'
       + '<input id="signupName" name="name" type="text" maxlength="40" autocomplete="nickname" placeholder="Например, Кот в сапогах">'
       + '<label for="signupEmail">Почта</label>'
       + '<input id="signupEmail" name="email" type="email" maxlength="80" autocomplete="email" placeholder="name@example.com">'
+      + '<label for="signupPass">Пароль</label>'
+      + '<input id="signupPass" name="password" type="password" maxlength="72" autocomplete="new-password" placeholder="Минимум 6 символов">'
       + '<p id="signupError" class="field-error" role="alert" hidden></p>'
       + '<div class="form-actions"><button class="btn btn-primary" type="submit">Создать аккаунт</button></div>'
+      + '<p class="field-hint">Почта настоящая? Supabase на бесплатном тарифе умеет слать письма только на ограниченный круг адресов, поэтому подтверждение почты отключено: аккаунт активен сразу.</p>'
       + '</form></section>'
-      + '<section class="panel"><h2>Вход через Google</h2>'
-      + '<p class="panel-text">Настоящий вход через Google для этого сайта пока не подключён: для него нужны OAuth-клиент в Google Cloud и серверная проверка токена. Без этого кнопка была бы ненастоящей, поэтому она отключена.</p>'
-      + '<button class="btn btn-google" type="button" disabled aria-describedby="googleNote">Войти через Google — пока недоступно</button>'
-      + '<p id="googleNote" class="field-hint">Когда появится серверная часть и доступ к Google Cloud, вход можно будет включить по-настоящему.</p>'
-      + '</section></div>';
+      + '<section class="panel"><h2>Вход</h2>'
+      + '<p class="panel-text">Уже есть аккаунт на этом сайте? Войди по почте и паролю.</p>'
+      + '<form id="loginForm" novalidate>'
+      + '<label for="loginEmail">Почта</label>'
+      + '<input id="loginEmail" name="email" type="email" maxlength="80" autocomplete="email" placeholder="name@example.com">'
+      + '<label for="loginPass">Пароль</label>'
+      + '<input id="loginPass" name="password" type="password" maxlength="72" autocomplete="current-password" placeholder="Твой пароль">'
+      + '<p id="loginError" class="field-error" role="alert" hidden></p>'
+      + '<div class="form-actions"><button class="btn btn-primary" type="submit">Войти</button></div>'
+      + '</form></section></div>';
   }
 
   function accountHtml() {
-    var acc = state.account;
-    var initial = esc((acc.name.replace(/\s+/g, '').charAt(0) || '?').toUpperCase());
+    var p = state.profile || { name: state.session.user.email || 'игрок', email: state.session.user.email || '', balance: 0, streak_last: null, streak_count: 0 };
+    var bal = state.profile ? state.profile.balance : 0;
+    var initial = esc((String(p.name || '?').replace(/\s+/g, '').charAt(0) || '?').toUpperCase());
     var info = nextStreak();
     var streakLine;
-    if (info.already) streakLine = 'Серия входов: ' + state.streak.count + ' дн. подряд · награда за сегодня уже получена';
+    if (info.already) streakLine = 'Серия входов: ' + p.streak_count + ' дн. подряд · награда за сегодня уже получена';
     else streakLine = 'Награда за вход сегодня: +' + info.reward + ' ' + esc(state.currency) + ' · серия станет ' + info.count + ' дн.';
+    var mine = state.games.filter(isMine).sort(function (a, b) { return String(b.created_at).localeCompare(String(a.created_at)); });
     var gamesHtml = '';
-    if (state.games.length === 0) {
+    if (!mine.length) {
       gamesHtml = '<p class="panel-text" id="myGamesEmpty">Ты пока не выкладывала свои игры. Заполни форму выше — и они появятся здесь и в магазине.</p>';
     } else {
-      for (var i = state.games.length - 1; i >= 0; i--) {
-        var g = state.games[i];
-        gamesHtml += '<li><span><span class="mg-title">' + esc(g.title) + '</span><span class="mg-meta">'
-          + (g.price > 0 ? (g.price + ' ' + esc(state.currency)) : 'бесплатно') + '</span></span>'
+      for (var i = 0; i < mine.length; i++) {
+        var g = mine[i];
+        gamesHtml += '<li data-game="' + esc(g.id) + '"><span><span class="mg-title">' + esc(g.title) + '</span><span class="mg-meta">'
+          + (g.price > 0 ? (g.price + ' ' + esc(state.currency)) : 'бесплатно') + ' · ' + esc(kindLabel(gameKind(g)))
+          + '</span></span>'
           + '<button class="btn-link" type="button" data-action="delete-game" data-id="' + esc(g.id) + '">Убрать из магазина</button></li>';
       }
     }
+    var gd = !!(typeof google !== 'undefined' && google.accounts && google.accounts.id);
+    var googleHtml = gd
+      ? '<div id="g_id_onload" data-client_id="' + esc(window.__GOOGLE_CLIENT_ID || '') + '" data-callback="onGoogleCredential"></div><div class="g_id_signin" data-type="standard"></div>'
+      : '<button class="btn btn-google" type="button" disabled aria-describedby="googleNote">Войти через Google — пока недоступно</button>'
+        + '<p id="googleNote" class="field-hint">Кнопка включится, когда владелец сайта добавит Google Client ID — без него вход через Google не заработает.</p>';
     return ''
       + '<div class="view-head"><div><h1 class="page-title" id="accountTitle">Аккаунт</h1>'
-      + '<p class="page-lead">Кошелёк, серия входов, мини-игра и твои игры — всё в одном месте.</p></div></div>'
+      + '<p class="page-lead">Кошелёк, серия входов, мини-игра и твои игры — всё в одном месте. Данные хранятся на сервере и видны с любого устройства.</p></div></div>'
       + '<div class="account-grid">'
       + '<section class="panel">'
       + '<div class="account-head"><span class="avatar" aria-hidden="true">' + initial + '</span>'
-      + '<div><h2 id="accName">' + esc(acc.name) + '</h2><p class="panel-text" id="accMeta">' + esc(acc.email) + (acc.createdAt ? ' · с ' + esc(acc.createdAt) : '') + '</p></div>'
+      + '<div><h2 id="accName">' + esc(p.name) + '</h2><p class="panel-text" id="accMeta">' + esc(p.email || '') + '</p></div>'
       + '<button class="btn-link" type="button" data-action="logout">Выйти</button></div>'
-      + '<div class="wallet-balance"><span class="wallet-label">Баланс</span><strong id="walletBalance">' + state.balance + '</strong><span data-currency>' + esc(state.currency) + '</span></div>'
+      + '<div class="wallet-balance"><span class="wallet-label">Баланс</span><strong id="walletBalance">' + bal + '</strong><span data-currency>' + esc(state.currency) + '</span></div>'
       + '<p class="streak-line" id="streakLine">' + streakLine + '</p>'
       + (info.already ? '' : '<button class="btn btn-ghost btn-small" type="button" data-action="open-streak">Забрать награду за вход</button>')
       + '</section>'
       + '<section class="panel"><h2>Название валюты</h2>'
-      + '<p class="panel-text">Придумай название — оно подставляется везде, где написано «10 …». Удобнее в форме родительного падежа: «монет», «кредитов», «самоцветов».</p>'
+      + '<p class="panel-text">Общее для всего сайта: что изменишь — то увидят все. Удобнее в форме родительного падежа: «монет», «кредитов».</p>'
       + '<form id="currencyForm" novalidate><label for="currencyInput">Валюта (форма «10 …»)</label>'
       + '<div class="inline-row"><input id="currencyInput" type="text" maxlength="24" autocomplete="off" value="' + esc(state.currency) + '"><button class="btn btn-primary btn-small" type="submit">Сохранить</button></div>'
       + '<p id="currencyError" class="field-error" role="alert" hidden></p></form>'
       + '</section></div>'
       + '<section class="panel"><h2>Мини-игра «Ловец искр»</h2>'
-      + '<p class="panel-text">Искры падают сверху — успей кликнуть или тапнуть по каждой, пока она не улетела вниз. Раунд длится 20 секунд, каждая пойманная искра приносит +' + SPARK_REWARD + ' ' + esc(state.currency) + '. Кнопки и Enter тоже работают.</p>'
+      + '<p class="panel-text">Искры падают сверху — успей кликнуть или тапнуть по каждой. Раунд длится 20 секунд, каждая пойманная искра приносит +' + SPARK_REWARD + ' ' + esc(state.currency) + ', награду начисляет сервер. Кнопки и Enter тоже работают.</p>'
       + '<div class="game-stage" id="sparkStage">'
       + '<div class="game-overlay" id="gameOverlay"><button class="btn btn-primary" type="button" data-action="game-start">Начать раунд</button></div>'
       + '</div>'
       + '<p class="game-status" id="gameStatus" role="status">Осталось: <b id="gameTime">20</b> с · Поймано: <b id="gameCaught">0</b></p>'
       + '</section>'
       + '<section class="panel"><h2>Выложить свою игру</h2>'
-      + '<p class="panel-text">Заполни карточку и прикрепи файл — сайт сам определит тип: сборка Unity для Windows, HTML-игра (запускается прямо в браузере), APK или любой другой архив. Можно и без файла — просто вставить ссылку.</p>'
+      + '<p class="panel-text">Заполни карточку и прикрепи файл — сайт сам определит тип: сборка Unity для Windows, HTML-игра, APK или любой другой архив. Игра сразу появится в магазине у всех. Можно и без файла — просто вставить ссылку.</p>'
       + '<form id="publishForm" novalidate>'
       + '<label for="pubTitle">Название игры</label>'
       + '<input id="pubTitle" type="text" maxlength="60" placeholder="Например, Космические коты">'
@@ -574,7 +688,7 @@
       + '<label for="pubFile">ZIP-файл с игрой или один HTML-файл</label>'
       + '<input id="pubFile" type="file" accept=".zip,.html,.htm,application/zip,text/html" aria-describedby="pubFileHint">'
       + '<p id="fileInfo" class="file-info" role="status" hidden></p>'
-      + '<p id="pubFileHint" class="field-hint">Файл до 200 МБ остаётся в этом браузере — скачать его сможет тот, кто откроет сайт на этом устройстве. Чтобы игру могли скачать все друзья, загрузи файл на GitHub (или itch.io) и вставь ссылку вместо файла.</p>'
+      + '<p id="pubFileHint" class="field-hint">Файл загружается на общий сервер (до 45 МБ) — его смогут скачать все посетители с любого устройства. HTML-игра сразу откроется в браузере по кнопке «Играть в браузере».</p>'
       + '<label for="pubUrl">… или ссылка на скачивание</label>'
       + '<input id="pubUrl" type="url" maxlength="300" placeholder="https://…" inputmode="url" autocomplete="url">'
       + '<label for="pubPrice">Цена (0 — бесплатно)</label>'
@@ -582,7 +696,8 @@
       + '<p id="publishError" class="field-error" role="alert" hidden></p>'
       + '<div class="form-actions"><button class="btn btn-primary" type="submit">Выложить в магазин</button></div>'
       + '</form></section>'
-      + '<section class="panel"><h2>Мои игры в магазине</h2><ul class="my-games" id="myGamesList">' + gamesHtml + '</ul></section>';
+      + '<section class="panel"><h2>Мои игры в магазине</h2><ul class="my-games" id="myGamesList">' + gamesHtml + '</ul></section>'
+      + '<section class="panel"><h2>Вход через Google</h2>' + googleHtml + '</section>';
   }
 
   var pickedFile = null;
@@ -596,50 +711,120 @@
     pickedFile = null;
     pickedKind = '';
     pickedEntries = null;
-    if (!state.account) { root.innerHTML = signupHtml(); return; }
+    if (!state.session) { root.innerHTML = signupHtml(); return; }
     root.innerHTML = accountHtml();
   }
 
-  function handleSignup() {
-    var nameEl = document.getElementById('signupName');
-    var emailEl = document.getElementById('signupEmail');
-    var errEl = document.getElementById('signupError');
-    if (!nameEl || !emailEl || !errEl) return;
-    var name = nameEl.value.replace(/\s+/g, ' ').trim();
-    var email = emailEl.value.trim();
-    nameEl.removeAttribute('aria-invalid');
-    emailEl.removeAttribute('aria-invalid');
-    var err = '';
-    if (name.length < 2) { err = 'Напиши имя или ник — хотя бы 2 символа.'; nameEl.setAttribute('aria-invalid', 'true'); nameEl.focus(); }
-    else if (name.length > 40) { err = 'Имя слишком длинное — до 40 символов.'; nameEl.setAttribute('aria-invalid', 'true'); nameEl.focus(); }
-    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { err = 'Проверь почту: нужен адрес вида name@example.com.'; emailEl.setAttribute('aria-invalid', 'true'); emailEl.focus(); }
-    if (err) { errEl.textContent = err; errEl.hidden = false; return; }
-    state.account = { name: name, email: email, createdAt: todayStr() };
-    save();
-    renderAll();
-    toast('Аккаунт создан. Добро пожаловать, ' + name + '!');
-    maybeShowStreak(false);
+  function setErr(id, text, bad) {
+    var el = document.getElementById(id);
+    if (el) { el.textContent = text; el.hidden = false; }
+    if (bad) { bad.setAttribute('aria-invalid', 'true'); bad.focus(); }
+  }
+
+  function clearErr(id) {
+    var el = document.getElementById(id);
+    if (el && !el.hidden) { el.hidden = true; el.textContent = ''; }
+  }
+
+  async function handleSignup() {
+    var n = document.getElementById('signupName');
+    var e = document.getElementById('signupEmail');
+    var pw = document.getElementById('signupPass');
+    if (!n || !e || !pw) return;
+    [n, e, pw].forEach(function (el) { el.removeAttribute('aria-invalid'); });
+    clearErr('signupError');
+    var name = n.value.replace(/\s+/g, ' ').trim();
+    var email = e.value.trim();
+    var pass = pw.value;
+    if (name.length < 2) return setErr('signupError', 'Напиши имя или ник — хотя бы 2 символа.', n);
+    if (name.length > 40) return setErr('signupError', 'Имя слишком длинное — до 40 символов.', n);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return setErr('signupError', 'Проверь почту: нужен адрес вида name@example.com.', e);
+    if (pass.length < 6) return setErr('signupError', 'Пароль слишком короткий: нужно минимум 6 символов.', pw);
+    var btn = document.querySelector('#signupForm button[type=submit]');
+    if (btn) btn.disabled = true;
+    try {
+      var res = await fetch(SUPABASE_URL + '/auth/v1/signup', {
+        method: 'POST',
+        headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email, password: pass, data: { name: name } })
+      });
+      var data = null;
+      try { data = await res.json(); } catch (er) {}
+      if (!res.ok) { if (btn) btn.disabled = false; return setErr('signupError', authErrorText(data, res.status), null); }
+      if (!data || !data.access_token) {
+        setErr('signupError', 'Аккаунт создан, но войти сразу не вышло — попробуй войти по почте и паролю.', null);
+        return;
+      }
+      setSession(data);
+      await refreshData();
+      toast('Аккаунт создан. Добро пожаловать, ' + name + '!');
+      maybeShowStreak(false);
+    } catch (er) {
+      if (btn) btn.disabled = false;
+      setErr('signupError', 'Нет связи с сервером — проверь интернет и попробуй ещё раз.', null);
+    }
+  }
+
+  async function handleLogin() {
+    var e = document.getElementById('loginEmail');
+    var pw = document.getElementById('loginPass');
+    if (!e || !pw) return;
+    [e, pw].forEach(function (el) { el.removeAttribute('aria-invalid'); });
+    clearErr('loginError');
+    var email = e.value.trim();
+    var pass = pw.value;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return setErr('loginError', 'Проверь почту: нужен адрес вида name@example.com.', e);
+    if (!pass) return setErr('loginError', 'Введи пароль.', pw);
+    var btn = document.querySelector('#loginForm button[type=submit]');
+    if (btn) btn.disabled = true;
+    try {
+      var res = await fetch(SUPABASE_URL + '/auth/v1/token?grant_type=password', {
+        method: 'POST',
+        headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email, password: pass })
+      });
+      var data = null;
+      try { data = await res.json(); } catch (er) {}
+      if (!res.ok || !setSession(data)) { if (btn) btn.disabled = false; return setErr('loginError', authErrorText(data, res.status), null); }
+      await refreshData();
+      toast('С возвращением!');
+      maybeShowStreak(false);
+    } catch (er) {
+      if (btn) btn.disabled = false;
+      setErr('loginError', 'Нет связи с сервером — проверь интернет и попробуй ещё раз.', null);
+    }
   }
 
   function logout() {
-    state.account = null;
-    save();
+    clearLocalSession();
+    try { localStorage.removeItem('multitool-local-backup-v1'); } catch (e) {}
     renderAll();
-    toast('Ты вышла из аккаунта. Баланс и игры остались в этом браузере.');
+    toast('Ты вышла из аккаунта. Данные аккаунта хранятся на сервере — войти можно на любом устройстве.');
   }
 
-  function handleCurrency() {
+  async function handleCurrency() {
     var input = document.getElementById('currencyInput');
-    var errEl = document.getElementById('currencyError');
-    if (!input || !errEl) return;
-    var v = input.value.replace(/\s+/g, ' ').trim();
+    if (!input) return;
     input.removeAttribute('aria-invalid');
-    if (v.length < 1) { errEl.textContent = 'Напиши слово для валюты — например, «монет».'; errEl.hidden = false; input.setAttribute('aria-invalid', 'true'); input.focus(); return; }
-    if (v.length > 24) { errEl.textContent = 'Слишком длинное название — до 24 символов.'; errEl.hidden = false; input.setAttribute('aria-invalid', 'true'); input.focus(); return; }
-    state.currency = v;
-    save();
-    renderAll();
-    toast('Название валюты сохранено: 10 ' + v + '.');
+    clearErr('currencyError');
+    var v = input.value.replace(/\s+/g, ' ').trim();
+    if (v.length < 1) return setErr('currencyError', 'Напиши слово для валюты — например, «монет».', input);
+    if (v.length > 24) return setErr('currencyError', 'Слишком длинное название — до 24 символов.', input);
+    var s = await ensureSession();
+    if (!s) return setErr('currencyError', 'Сессия истекла — войди заново.', null);
+    try {
+      var res = await fetch(SUPABASE_URL + '/rest/v1/app_settings?key=eq.currency', {
+        method: 'PATCH',
+        headers: restHeaders(s.access_token, { 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ value: v })
+      });
+      if (!res.ok) throw new Error('patch ' + res.status);
+      state.currency = v;
+      renderAll();
+      toast('Название валюты сохранено: 10 ' + v + '. Его увидят все.');
+    } catch (e) {
+      setErr('currencyError', 'Не получилось сохранить — проверь интернет и попробуй ещё раз.', null);
+    }
   }
 
   async function handlePublish() {
@@ -647,70 +832,95 @@
     var dEl = document.getElementById('pubDesc');
     var uEl = document.getElementById('pubUrl');
     var pEl = document.getElementById('pubPrice');
-    var errEl = document.getElementById('publishError');
-    if (!tEl || !dEl || !uEl || !pEl || !errEl) return;
+    if (!tEl || !dEl || !uEl || !pEl) return;
     [tEl, dEl, uEl, pEl].forEach(function (el) { el.removeAttribute('aria-invalid'); });
+    clearErr('publishError');
     var title = tEl.value.replace(/\s+/g, ' ').trim();
     var desc = dEl.value.replace(/\s+/g, ' ').trim();
     var file = pickedFile;
     var url = parseHttpUrl(uEl.value);
     var priceRaw = String(pEl.value).trim();
     var price = Number(priceRaw);
-    var err = '', bad = null;
-    if (title.length < 2) { err = 'Напиши название игры — хотя бы 2 символа.'; bad = tEl; }
-    else if (title.length > 60) { err = 'Название слишком длинное — до 60 символов.'; bad = tEl; }
-    else if (desc.length > 200) { err = 'Описание слишком длинное — до 200 символов.'; bad = dEl; }
-    else if (priceRaw === '' || !isFinite(price) || Math.floor(price) !== price || price < 0 || price > 10000) { err = 'Цена — целое число от 0 до 10 000. 0 значит «бесплатно».'; bad = pEl; }
-    else if (!file && !url) {
-      err = String(uEl.value).trim() !== ''
+    if (title.length < 2) return setErr('publishError', 'Напиши название игры — хотя бы 2 символа.', tEl);
+    if (title.length > 60) return setErr('publishError', 'Название слишком длинное — до 60 символов.', tEl);
+    if (desc.length > 200) return setErr('publishError', 'Описание слишком длинное — до 200 символов.', dEl);
+    if (priceRaw === '' || !isFinite(price) || Math.floor(price) !== price || price < 0 || price > 10000) return setErr('publishError', 'Цена — целое число от 0 до 10 000. 0 значит «бесплатно».', pEl);
+    if (!file && !url) {
+      return setErr('publishError', String(uEl.value).trim() !== ''
         ? 'Ссылка должна начинаться с http:// или https:// и вести на сайт — например, https://example.com/igra.zip'
-        : 'Прикрепи ZIP-файл с игрой или вставь ссылку на скачивание — например, https://example.com/igra.zip';
-      bad = uEl;
+        : 'Прикрепи ZIP-файл с игрой или вставь ссылку на скачивание — например, https://example.com/igra.zip', uEl);
     }
-    if (err) { errEl.textContent = err; errEl.hidden = false; if (bad) { bad.setAttribute('aria-invalid', 'true'); bad.focus(); } return; }
+    var s = await ensureSession();
+    if (!s) return setErr('publishError', 'Сессия истекла — войди заново.', null);
 
-    var game = {
-      id: 'own-' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36),
-      title: title, desc: desc, url: url || '', price: price, own: true, createdAt: Date.now(),
-      kind: file ? (pickedKind || 'archive') : 'link',
-      fileName: file ? file.name : '',
-      size: file ? file.size : 0
+    var id = uuid();
+    var kind = file ? (pickedKind || 'archive') : 'link';
+    var uploaded = [];
+    var submitBtn = document.querySelector('#publishForm button[type=submit]');
+    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Загружаю…'; }
+
+    var row = {
+      id: id,
+      author: s.user.id,
+      author_name: (state.profile && state.profile.name) || '',
+      title: title,
+      description: desc,
+      price: price,
+      kind: kind,
+      url: url || '',
+      file_name: file ? file.name : '',
+      file_size: file ? file.size : 0
     };
 
-    if (file) {
-      var submitBtn = document.querySelector('#publishForm button[type=submit]');
-      if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Сохраняю файл…'; }
-      try {
-        var buf = await file.arrayBuffer();
+    try {
+      if (file) {
         var isZip = /\.zip$/i.test(file.name);
-        await idbPutZip(game.id, file.name, new Blob([buf], { type: isZip ? 'application/zip' : 'text/html' }));
-        if (game.kind === 'html') {
-          var files;
-          if (!isZip) {
-            files = [{ path: 'index.html', type: 'text/html; charset=utf-8', bytes: buf }];
-          } else {
-            var entries = readZipEntries(buf) || [];
-            var det = detectZipKind(entries);
-            files = await extractHtmlFiles(buf, entries, det.prefix);
-            if (!files || !files.length) throw new Error('no html files');
+        var buf = await file.arrayBuffer();
+        if (!isZip) {
+          var base = s.user.id + '/' + id + '/game/';
+          var fpath = base + 'index.html';
+          await uploadToStorage(fpath, new Blob([buf], { type: 'text/html; charset=utf-8' }), 'text/html; charset=utf-8');
+          uploaded.push(fpath);
+          row.file_path = fpath;
+          if (kind === 'html') {
+            row.html_path = fpath;
+            var one = new ArrayBuffer(buf.byteLength);
+            new Uint8Array(one).set(new Uint8Array(buf));
+            row.html_files = [{ path: 'index.html', type: 'text/html; charset=utf-8', size: buf.byteLength }];
           }
-          await idbPutFiles(game.id, files);
+        } else {
+          var entries = readZipEntries(buf);
+          if (!entries || !entries.length) throw new Error('bad zip');
+          var det = detectZipKind(entries);
+          kind = det.kind;
+          row.kind = kind;
+          var base2 = s.user.id + '/' + id + '/game/';
+          var zpath = base2 + 'game.zip';
+          if (kind === 'html') {
+            var files = await extractHtmlFiles(buf, entries, det.prefix);
+            if (!files || !files.length) throw new Error('no html files');
+            for (var i = 0; i < files.length; i++) {
+              var p = base2 + 'html/' + files[i].path;
+              await uploadToStorage(p, new Blob([files[i].bytes], { type: files[i].type }), files[i].type);
+              uploaded.push(p);
+            }
+            row.html_path = base2 + 'html/index.html';
+            row.html_files = files.map(function (f) { return { path: f.path, type: f.type, size: f.bytes.byteLength }; });
+          }
+          await uploadToStorage(zpath, new Blob([buf], { type: 'application/zip' }), 'application/zip');
+          uploaded.push(zpath);
+          row.file_path = zpath;
         }
-      } catch (e) {
-        try { await idbDeleteGame(game.id); } catch (e2) {}
-        if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Выложить в магазин'; }
-        errEl.textContent = 'Не получилось сохранить файл в браузере: возможно, архив повреждён или не хватает места. Попробуй другой файл или укажи ссылку.';
-        errEl.hidden = false;
-        return;
       }
+      await insertGame(row);
+      pickedFile = null; pickedKind = ''; pickedEntries = null;
+      await refreshData();
+      toast(file ? ('Игра «' + title + '» выложена в магазин (' + kindLabel(row.kind) + ') — её уже видят все.') : ('Игра «' + title + '» выложена в магазин — её уже видят все.'));
+    } catch (e) {
+      await deleteStorageObjects(uploaded);
+      if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Выложить в магазин'; }
+      setErr('publishError', 'Не получилось выложить игру: проверь интернет и размер файла (до 45 МБ) и попробуй ещё раз.' + (file ? '' : ''), null);
     }
-
-    state.games.push(game);
-    state.library.push(game.id);
-    save();
-    pickedFile = null; pickedKind = ''; pickedEntries = null;
-    renderAll();
-    toast(file ? ('Игра «' + title + '» выложена в магазин (' + kindLabel(game.kind) + ').') : ('Игра «' + title + '» выложена в магазин.'));
   }
 
   async function onFilePicked(input) {
@@ -724,9 +934,9 @@
     if (!f) { if (info) { info.hidden = true; info.textContent = ''; } return; }
     var name = f.name || '';
     var lower = name.toLowerCase();
-    if (!/\.(zip|html|htm)$/.test(lower)) { failFile('Подойдёт ZIP-архив с игрой или один HTML-файл.'); return; }
-    if (f.size === 0) { failFile('Файл пустой — выбери другой.'); return; }
-    if (f.size > MAX_FILE_BYTES) { failFile('Файл больше 200 МБ — загрузи его на GitHub Releases или itch.io и вставь ссылку вместо файла.'); return; }
+    if (!/\.(zip|html|htm)$/.test(lower)) return failFile('Подойдёт ZIP-архив с игрой или один HTML-файл.');
+    if (f.size === 0) return failFile('Файл пустой — выбери другой.');
+    if (f.size > MAX_UPLOAD) return failFile('Файл больше 45 МБ — сайт не загрузит его на сервер. Укажи ссылку на файл (GitHub Releases, itch.io) вместо файла.');
     var kind = 'html';
     var detail = 'HTML-файл';
     if (!/\.(html|htm)$/.test(lower)) {
@@ -739,8 +949,7 @@
         detail = kindLabel(kind) + ' · файлов: ' + det.count;
         pickedEntries = entries;
       } catch (e) {
-        failFile('Не получилось прочитать архив: файл повреждён или это не ZIP.');
-        return;
+        return failFile('Не получилось прочитать архив: файл повреждён или это не ZIP.');
       }
     }
     pickedFile = f;
@@ -752,69 +961,49 @@
     }
     var tEl = document.getElementById('pubTitle');
     if (tEl && !tEl.value.trim()) tEl.value = suggestTitle(name);
-    var errEl = document.getElementById('publishError');
-    if (errEl && !errEl.hidden) { errEl.hidden = true; errEl.textContent = ''; }
+    clearErr('publishError');
   }
 
-  function downloadLocal(id) {
-    idbGetZip(id).then(function (rec) {
-      if (!rec || !rec.blob) {
-        toast('Файл не найден в этом браузере — его могли загрузить на другом устройстве или удалить.');
-        return;
+  async function deleteGame(id) {
+    var g = state.games.filter(function (x) { return x.id === id; })[0];
+    if (!g || !isMine(g)) return;
+    try {
+      var s = await ensureSession();
+      if (!s) throw new Error('auth');
+      var res = await fetch(SUPABASE_URL + '/rest/v1/games?id=eq.' + encodeURIComponent(id), {
+        method: 'DELETE', headers: restHeaders(s.access_token)
+      });
+      if (!res.ok) throw new Error('delete ' + res.status);
+      var paths = [];
+      if (g.file_path && String(g.file_path).indexOf(s.user.id + '/' + id + '/') === 0) paths.push(g.file_path);
+      if (Array.isArray(g.html_files)) {
+        g.html_files.forEach(function (f) { paths.push(s.user.id + '/' + id + '/game/html/' + f.path); });
       }
-      var url = URL.createObjectURL(rec.blob);
-      var a = document.createElement('a');
-      a.href = url;
-      a.download = rec.name || 'game.zip';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(function () { URL.revokeObjectURL(url); }, 5000);
-    }).catch(function () {
-      toast('Не получилось достать файл из хранилища браузера.');
-    });
-  }
-
-  function playHtml(id) {
-    if (!findGame(id)) return;
-    if (!('serviceWorker' in navigator) || location.protocol === 'file:') {
-      toast('Запуск HTML-игр работает на сайте по https. Здесь нажми «Скачать» и открой index.html из архива.');
-      return;
+      await deleteStorageObjects(paths);
+      await refreshData();
+      toast('Игра «' + g.title + '» убрана из магазина.');
+    } catch (e) {
+      toast('Не получилось убрать игру — проверь интернет и попробуй ещё раз.');
     }
-    window.open('play.html?id=' + encodeURIComponent(id), '_blank', 'noopener');
-  }
-
-  function deleteGame(id) {
-    var idx = -1;
-    for (var i = 0; i < state.games.length; i++) { if (state.games[i].id === id) { idx = i; break; } }
-    if (idx === -1) return;
-    var g = state.games[idx];
-    state.games.splice(idx, 1);
-    var li = state.library.indexOf(id);
-    if (li !== -1) state.library.splice(li, 1);
-    save();
-    idbDeleteGame(id);
-    renderAll();
-    toast('Игра «' + g.title + '» убрана из магазина.');
   }
 
   /* ── Серия входов ───────────────────────────────── */
 
   function pad2(n) { return n < 10 ? '0' + n : String(n); }
-  function dateStr(d) { return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
-  function todayStr() { return dateStr(new Date()); }
-  function yesterdayStr() { var d = new Date(); d.setDate(d.getDate() - 1); return dateStr(d); }
+  function mskDate(offsetDays) { var d = new Date(Date.now() + 3 * 60 * 60 * 1000); d.setUTCDate(d.getUTCDate() - (offsetDays || 0)); return d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate()); }
 
   function nextStreak() {
-    var today = todayStr();
-    var st = state.streak || { lastClaim: '', count: 0 };
-    if (st.lastClaim === today) return { already: true, count: st.count, reward: 0 };
-    var count = st.lastClaim === yesterdayStr() ? st.count + 1 : 1;
+    var p = state.profile;
+    if (!p) return { already: true, count: 0, reward: 0 };
+    var today = mskDate(0);
+    var last = p.streak_last || '';
+    if (last === today) return { already: true, count: p.streak_count || 0, reward: 0 };
+    var count = last === mskDate(1) ? (p.streak_count || 0) + 1 : 1;
     return { already: false, count: count, reward: Math.min(10 + (count - 1) * 5, 40) };
   }
 
   function maybeShowStreak(force) {
-    if (!state.account) return;
+    if (!state.session || !state.profile) return;
     var info = nextStreak();
     if (info.already) {
       if (force) toast('Награда за сегодня уже получена — возвращайся завтра!');
@@ -840,15 +1029,25 @@
     if (modal) modal.hidden = true;
   }
 
-  function claimStreak() {
+  async function claimStreak() {
     var info = nextStreak();
     hideStreak();
     if (info.already) return;
-    state.streak = { lastClaim: todayStr(), count: info.count };
-    state.balance += info.reward;
-    save();
-    renderAll();
-    toast('Награда за вход получена: +' + info.reward + ' ' + state.currency + '. Серия — ' + info.count + ' дн.');
+    try {
+      var res = await rpc('claim_streak');
+      if (res && res.ok) {
+        await loadProfile();
+        renderAll();
+        toast('Награда за вход получена: +' + res.reward + ' ' + state.currency + '. Серия — ' + res.count + ' дн.');
+      } else if (res && res.already) {
+        await loadProfile();
+        renderAll();
+      } else {
+        toast('Не получилось забрать награду — попробуй ещё раз.');
+      }
+    } catch (e) {
+      toast('Нет связи с сервером — попробуй ещё раз.');
+    }
   }
 
   /* ── Мини-игра «Ловец искр» ─────────────────────── */
@@ -919,7 +1118,7 @@
   function startRound() {
     var stage = stageEl();
     if (!stage) return;
-    if (!state.account) { toast('Сначала создай аккаунт — награда начисляется на баланс.'); return; }
+    if (!state.session) { toast('Сначала создай аккаунт или войди — награда начисляется на баланс.'); return; }
     if (game.running) return;
     stopRound();
     game.running = true;
@@ -935,15 +1134,18 @@
     game.endTimer = setTimeout(finishRound, ROUND_MS);
   }
 
-  function finishRound() {
+  async function finishRound() {
     if (!game.running) return;
     var caught = game.caught;
     stopRound();
-    var reward = caught * SPARK_REWARD;
-    state.balance += reward;
-    save();
     var status = document.getElementById('gameStatus');
     var overlay = document.getElementById('gameOverlay');
+    var reward = caught * SPARK_REWARD;
+    try {
+      var res = await rpc('add_game_reward', { p_caught: caught });
+      if (res && res.ok) reward = res.reward;
+      if (state.profile && res && typeof res.balance === 'number') state.profile.balance = res.balance;
+    } catch (e) { /* баланс обновим при следующей загрузке */ }
     if (overlay) {
       overlay.hidden = false;
       overlay.innerHTML = '<div class="game-result"><strong>+' + reward + ' ' + esc(state.currency) + '</strong><span>Поймано искр: ' + caught + '</span></div>'
@@ -953,36 +1155,30 @@
     updateChrome();
   }
 
-  /* ── Сброс прогресса ────────────────────────────── */
+  /* ── Сброс локальных данных этого браузера ──────── */
 
   var resetBtn = document.getElementById('resetAllBtn');
 
   function disarmReset() {
     if (!resetBtn) return;
     resetBtn.removeAttribute('data-armed');
-    resetBtn.textContent = 'Сбросить прогресс';
-  }
-
-  function resetProgressNow() {
-    state = freshState();
-    try { if (storageOk) localStorage.removeItem(KEY); } catch (e) {}
-    idbReset();
-    disarmReset();
-    hideStreak();
-    save();
-    renderAll();
-    renderView();
-    toast('Прогресс сброшен: аккаунт, баланс, библиотека и выдуманные игры удалены.');
+    resetBtn.textContent = 'Сбросить вход в этом браузере';
   }
 
   function onResetClick() {
     if (!resetBtn) return;
     if (resetBtn.getAttribute('data-armed') !== '1') {
       resetBtn.setAttribute('data-armed', '1');
-      resetBtn.textContent = 'Нажми ещё раз, чтобы точно сбросить';
+      resetBtn.textContent = 'Нажми ещё раз: сбросится только локальная копия, аккаунт на сервере останется';
       return;
     }
-    resetProgressNow();
+    disarmReset();
+    state.session = null;
+    try { localStorage.removeItem(SESSION_KEY); localStorage.removeItem('multitool-local-backup-v1'); } catch (e) {}
+    hideStreak();
+    refreshData();
+    renderView();
+    toast('Локальные данные сброшены. Аккаунт и игры на сервере не тронуты.');
   }
 
   /* ── События ────────────────────────────────────── */
@@ -993,14 +1189,13 @@
     var action = target.getAttribute('data-action');
     var id = target.getAttribute('data-id');
     if (action === 'buy') buyGame(id);
-    else if (action === 'download-local') downloadLocal(id);
-    else if (action === 'play-html') playHtml(id);
     else if (action === 'game-start') startRound();
     else if (action === 'streak-claim') claimStreak();
     else if (action === 'streak-later') hideStreak();
     else if (action === 'open-streak') maybeShowStreak(true);
     else if (action === 'logout') logout();
     else if (action === 'delete-game') deleteGame(id);
+    else if (action === 'goto-account') { location.hash = '#account'; }
     else if (action === 'reset-progress') onResetClick();
   });
 
@@ -1008,6 +1203,7 @@
     var f = e.target;
     if (!f || !f.id) return;
     if (f.id === 'signupForm') { e.preventDefault(); handleSignup(); }
+    else if (f.id === 'loginForm') { e.preventDefault(); handleLogin(); }
     else if (f.id === 'publishForm') { e.preventDefault(); handlePublish(); }
     else if (f.id === 'currencyForm') { e.preventDefault(); handleCurrency(); }
   });
@@ -1028,13 +1224,13 @@
     var t = e.target;
     if (!t || !t.id) return;
     var errId = null;
-    if (t.id === 'signupName' || t.id === 'signupEmail') errId = 'signupError';
+    if (t.id === 'signupName' || t.id === 'signupEmail' || t.id === 'signupPass') errId = 'signupError';
+    else if (t.id === 'loginEmail' || t.id === 'loginPass') errId = 'loginError';
     else if (t.id === 'pubTitle' || t.id === 'pubDesc' || t.id === 'pubUrl' || t.id === 'pubPrice') errId = 'publishError';
     else if (t.id === 'currencyInput') errId = 'currencyError';
     if (!errId) return;
     t.removeAttribute('aria-invalid');
-    var errEl = document.getElementById(errId);
-    if (errEl && !errEl.hidden) { errEl.hidden = true; errEl.textContent = ''; }
+    clearErr(errId);
   });
 
   /* ── Запуск ─────────────────────────────────────── */
@@ -1048,11 +1244,15 @@
 
   window.addEventListener('hashchange', renderView);
 
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    navigator.serviceWorker.register('sw.js').catch(function () {});
+  function loadStoredSession() {
+    try {
+      var raw = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
+      if (raw && raw.access_token && raw.user && raw.user.id) state.session = raw;
+    } catch (e) { state.session = null; }
   }
 
-  renderAll();
+  loadStoredSession();
   renderView();
-  maybeShowStreak(false);
+  updateChrome();
+  refreshData().then(function () { maybeShowStreak(false); });
 })();
