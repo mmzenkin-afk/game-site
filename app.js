@@ -31,7 +31,7 @@
   function kindLabel(kind) {
     if (kind === 'unity') return 'Unity · Windows';
     if (kind === 'html') return 'HTML-игра';
-    if (kind === 'android') return 'Android';
+    if (kind === 'android') return 'Android · APK';
     if (kind === 'windows') return 'Windows';
     if (kind === 'archive') return 'Архив';
     if (kind === 'demo') return 'Демо';
@@ -538,6 +538,7 @@
         + '<div class="card-top"><h3>' + esc(g.title) + (mine ? '<span class="tag-own">твоя игра</span>' : '') + (isDemo(g) ? '<span class="tag-own tag-demo">демо</span>' : '') + '</h3>' + priceHtml(g.price) + '</div>'
         + kindHtml(g)
         + (g.description ? '<p class="card-desc">' + esc(g.description) + '</p>' : '')
+        + (gameKind(g) === 'android' ? '<p class="card-desc">APK для Android: скачай файл на телефоне и открой — система предложит установить (разреши установку из браузера).</p>' : '')
         + '<div class="card-actions">' + actions + '</div>'
         + '</div></li>';
     }
@@ -679,16 +680,16 @@
       + '<p class="game-status" id="gameStatus" role="status">Осталось: <b id="gameTime">20</b> с · Поймано: <b id="gameCaught">0</b></p>'
       + '</section>'
       + '<section class="panel"><h2>Выложить свою игру</h2>'
-      + '<p class="panel-text">Заполни карточку и прикрепи файл — сайт сам определит тип: сборка Unity для Windows, HTML-игра, APK или любой другой архив. Игра сразу появится в магазине у всех. Можно и без файла — просто вставить ссылку.</p>'
+        + '<p class="panel-text">Заполни карточку и прикрепи файл — сайт сам определит тип: сборка Unity или на C#/C++ для Windows, HTML-игра, APK для Android или любой другой архив. Игра сразу появится в магазине у всех. Можно и без файла — просто вставить ссылку.</p>'
       + '<form id="publishForm" novalidate>'
       + '<label for="pubTitle">Название игры</label>'
       + '<input id="pubTitle" type="text" maxlength="60" placeholder="Например, Космические коты">'
       + '<label for="pubDesc">Короткое описание</label>'
       + '<textarea id="pubDesc" rows="2" maxlength="200" placeholder="О чём игра — пара предложений"></textarea>'
-      + '<label for="pubFile">ZIP-файл с игрой или один HTML-файл</label>'
-      + '<input id="pubFile" type="file" accept=".zip,.html,.htm,application/zip,text/html" aria-describedby="pubFileHint">'
+        + '<label for="pubFile">ZIP с игрой, APK для Android или один HTML-файл</label>'
+      + '<input id="pubFile" type="file" accept=".zip,.apk,.html,.htm,application/zip,application/vnd.android.package-archive,text/html" aria-describedby="pubFileHint">'
       + '<p id="fileInfo" class="file-info" role="status" hidden></p>'
-      + '<p id="pubFileHint" class="field-hint">Файл загружается на общий сервер (до 45 МБ) — его смогут скачать все посетители с любого устройства. HTML-игра сразу откроется в браузере по кнопке «Играть в браузере».</p>'
+        + '<p id="pubFileHint" class="field-hint">Файл загружается на общий сервер (до 45 МБ) — его смогут скачать все посетители с любого устройства. HTML-игра сразу откроется в браузере по кнопке «Играть в браузере», а APK можно будет скачать и установить на телефон с Android.</p>'
       + '<label for="pubUrl">… или ссылка на скачивание</label>'
       + '<input id="pubUrl" type="url" maxlength="300" placeholder="https://…" inputmode="url" autocomplete="url">'
       + '<label for="pubPrice">Цена (0 — бесплатно)</label>'
@@ -848,7 +849,7 @@
     if (!file && !url) {
       return setErr('publishError', String(uEl.value).trim() !== ''
         ? 'Ссылка должна начинаться с http:// или https:// и вести на сайт — например, https://example.com/igra.zip'
-        : 'Прикрепи ZIP-файл с игрой или вставь ссылку на скачивание — например, https://example.com/igra.zip', uEl);
+        : 'Прикрепи ZIP или APK-файл с игрой либо вставь ссылку на скачивание — например, https://example.com/igra.zip', uEl);
     }
     var s = await ensureSession();
     if (!s) return setErr('publishError', 'Сессия истекла — войди заново.', null);
@@ -875,8 +876,16 @@
     try {
       if (file) {
         var isZip = /\.zip$/i.test(file.name);
+        var isApk = /\.apk$/i.test(file.name);
         var buf = await file.arrayBuffer();
-        if (!isZip) {
+        if (isApk) {
+          var apkPath = s.user.id + '/' + id + '/game/game.apk';
+          var apkType = 'application/vnd.android.package-archive';
+          await uploadToStorage(apkPath, new Blob([buf], { type: apkType }), apkType);
+          uploaded.push(apkPath);
+          row.kind = 'android';
+          row.file_path = apkPath;
+        } else if (!isZip) {
           var base = s.user.id + '/' + id + '/game/';
           var fpath = base + 'index.html';
           await uploadToStorage(fpath, new Blob([buf], { type: 'text/html; charset=utf-8' }), 'text/html; charset=utf-8');
@@ -934,12 +943,17 @@
     if (!f) { if (info) { info.hidden = true; info.textContent = ''; } return; }
     var name = f.name || '';
     var lower = name.toLowerCase();
-    if (!/\.(zip|html|htm)$/.test(lower)) return failFile('Подойдёт ZIP-архив с игрой или один HTML-файл.');
+    if (!/\.(zip|apk|html|htm)$/.test(lower)) return failFile('Подойдёт ZIP-архив с игрой, APK для Android или один HTML-файл.');
     if (f.size === 0) return failFile('Файл пустой — выбери другой.');
     if (f.size > MAX_UPLOAD) return failFile('Файл больше 45 МБ — сайт не загрузит его на сервер. Укажи ссылку на файл (GitHub Releases, itch.io) вместо файла.');
     var kind = 'html';
     var detail = 'HTML-файл';
-    if (!/\.(html|htm)$/.test(lower)) {
+    if (/\.apk$/.test(lower)) {
+      var head = new Uint8Array(await f.slice(0, 4).arrayBuffer());
+      if (head[0] !== 0x50 || head[1] !== 0x4B) return failFile('Это не похоже на APK-файл: переименуй настоящий файл игры (.apk) и выбери его снова.');
+      kind = 'android';
+      detail = 'APK для Android';
+    } else if (!/\.(html|htm)$/.test(lower)) {
       try {
         var buf = await f.arrayBuffer();
         var entries = readZipEntries(buf);
