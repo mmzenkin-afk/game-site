@@ -8,18 +8,18 @@
 <meta name="color-scheme" content="light">
 <style>
 :root{
-  --paper:#f4edd8;
-  --paper-2:#fffdf4;
-  --ink:#16151f;
-  --ink-2:#34313f;
-  --muted:#6c6777;
-  --red:#e8472b;
-  --yellow:#ffd23f;
-  --blue:#2f6be0;
-  --blue-soft:#d9e6ff;
-  --blue-ink:#1c3f9e;
-  --green:#2c9a52;
-  --green-soft:#d9f2df;
+  --paper:#e8e5d8;
+  --paper-2:#f8f5ec;
+  --ink:#24271f;
+  --ink-2:#44473d;
+  --muted:#6d7065;
+  --red:#b65d45;
+  --yellow:#e3cf9c;
+  --blue:#2f5d50;
+  --blue-soft:#d6e0da;
+  --blue-ink:#2b5a4d;
+  --green:#4f7a5c;
+  --green-soft:#dbe7d7;
   --wrap:1120px;
   --pad:clamp(18px,4vw,36px);
   --mono:"Courier New","Consolas",monospace;
@@ -77,7 +77,7 @@ section[id]{scroll-margin-top:72px}
   padding:2px 4px;margin-left:-4px;
 }
 .tagline{
-  font-size:clamp(1.04rem,1.6vw,1.22rem);line-height:1.55;color:#f2f6ff;
+  font-size:clamp(1.04rem,1.6vw,1.22rem);line-height:1.55;color:#eef1e8;
   max-width:46ch;margin:18px 0 0 -4px;padding:2px 4px;
 }
 .meta{list-style:none;display:flex;flex-wrap:wrap;gap:8px;padding:0;margin:20px 0 0}
@@ -96,7 +96,7 @@ section[id]{scroll-margin-top:72px}
 }
 .btn svg{flex:none}
 .btn-primary{background:var(--yellow);color:var(--ink)}
-.btn-primary:hover{transform:translate(-1px,-1px);box-shadow:5px 5px 0 var(--ink);background:#ffdb66}
+.btn-primary:hover{transform:translate(-1px,-1px);box-shadow:5px 5px 0 var(--ink);background:#eddcb0}
 .btn-primary:active{transform:translate(2px,2px);box-shadow:1px 1px 0 var(--ink)}
 .btn-ghost{background:#fff;color:var(--ink)}
 .btn-ghost:hover{background:var(--blue-soft);transform:translate(-1px,-1px);box-shadow:5px 5px 0 var(--ink)}
@@ -104,7 +104,7 @@ section[id]{scroll-margin-top:72px}
 .btn:focus-visible,.btn-link:focus-visible,.topnav a:focus-visible,.steps a:focus-visible,.panel a:focus-visible,.brand:focus-visible,a:focus-visible{outline:3px solid var(--red);outline-offset:2px}
 .hero .btn:focus-visible,.hero .btn-link:focus-visible,.hero a:focus-visible{outline-color:var(--yellow)}
 .cta-foot{margin-top:14px;display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px}
-.cta-note{margin:0;font-size:.86rem;color:#e4edff;max-width:46ch;overflow-wrap:anywhere}
+.cta-note{margin:0;font-size:.86rem;color:#dfe6dc;max-width:46ch;overflow-wrap:anywhere}
 
 .panel{
   margin-top:20px;padding:18px 18px 14px;max-width:580px;
@@ -129,8 +129,8 @@ section[id]{scroll-margin-top:72px}
 .link-row input:focus{outline:none;box-shadow:3px 3px 0 var(--blue)}
 .link-row input[aria-invalid="true"]{border-color:var(--red);box-shadow:3px 3px 0 var(--red)}
 .link-row .btn{min-height:44px;padding:0 16px;font-size:.9rem;border-radius:6px;flex:none}
-.field-error{margin:8px 0 0;padding:6px 10px;border:2px solid var(--red);border-radius:4px;background:#ffe3d9;font-size:.85rem;color:#8f1f0c;font-weight:700;line-height:1.45}
-.field-success{margin:8px 0 0;padding:6px 10px;border:2px solid var(--green);border-radius:4px;background:var(--green-soft);font-size:.86rem;color:#145c2e;font-weight:700;line-height:1.45}
+.field-error{margin:8px 0 0;padding:6px 10px;border:2px solid var(--red);border-radius:4px;background:#f3dfd8;font-size:.85rem;color:#7d2b1d;font-weight:700;line-height:1.45}
+.field-success{margin:8px 0 0;padding:6px 10px;border:2px solid var(--green);border-radius:4px;background:var(--green-soft);font-size:.86rem;color:#2d5a3f;font-weight:700;line-height:1.45}
 .field-hint{margin:8px 0 0;font-size:.8rem;color:var(--muted);line-height:1.45}
 .panel-actions{display:flex;gap:16px;margin-top:10px}
 .btn-link{background:none;border:0;padding:2px 0;font:inherit;font-size:.86rem;font-weight:700;color:var(--blue-ink);cursor:pointer;text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px}
@@ -191,7 +191,7 @@ h2{margin:0;font-size:clamp(1.7rem,3.6vw,2.5rem);line-height:1.08;letter-spacing
 .feature{padding:16px 16px 18px;min-width:0;background:#fff;border:2px solid var(--ink);border-radius:6px;box-shadow:4px 4px 0 var(--ink)}
 .feature-icon{width:36px;height:36px;border:2px solid var(--ink);border-radius:6px;display:grid;place-items:center;margin-bottom:10px;box-shadow:2px 2px 0 var(--ink);background:var(--yellow);color:var(--ink)}
 .feature:nth-child(2) .feature-icon{background:var(--blue-soft);color:var(--blue-ink)}
-.feature:nth-child(3) .feature-icon{background:var(--green-soft);color:#145c2e}
+.feature:nth-child(3) .feature-icon{background:var(--green-soft);color:#2d5a3f}
 .feature h3{margin:0 0 6px -4px;padding:2px 4px;font-size:1.06rem;font-weight:800;letter-spacing:-.01em;color:var(--ink)}
 .feature p{margin:0 0 0 -4px;padding:2px 4px;color:var(--ink-2);line-height:1.55;font-size:.9rem}
 
@@ -214,7 +214,7 @@ h2{margin:0;font-size:clamp(1.7rem,3.6vw,2.5rem);line-height:1.08;letter-spacing
 .steps b{color:var(--ink);font-weight:700}
 .steps a{display:inline-flex;align-items:center;gap:5px;margin-top:10px;color:var(--blue-ink);font-weight:700;font-size:.9rem;text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px}
 .steps a:hover{color:var(--red)}
-.steps code{font-family:var(--mono);font-size:.85em;background:#ffeab8;border:1px solid var(--ink);padding:1px 4px;border-radius:3px;color:var(--ink);overflow-wrap:anywhere}
+.steps code{font-family:var(--mono);font-size:.85em;background:#efe4c4;border:1px solid var(--ink);padding:1px 4px;border-radius:3px;color:var(--ink);overflow-wrap:anywhere}
 
 /* ── Подвал ─────────────────────────────────────── */
 .site-footer{border-top:3px solid var(--ink);background:var(--ink);color:#e8e1cc;font-size:.84rem}
@@ -255,6 +255,23 @@ h2{margin:0;font-size:clamp(1.7rem,3.6vw,2.5rem);line-height:1.08;letter-spacing
   html{scroll-behavior:auto}
   *,*::before,*::after{animation:none !important;transition:none !important}
 }
+
+/* спокойная тёмно-зелёная шапка и мягкие акценты */
+.topbar{background:#2f5d50}
+.topbar .brand,.topbar .brand span{color:#f8f5ec}
+.topbar .brand svg{color:#e3cf9c}
+.tab{background:#f8f5ec;color:#24271f}
+.tab:hover{background:#d6e0da}
+.tab[aria-current="page"]{background:#24271f;color:#f8f5ec}
+.share{background:#cfd8c8}
+.share h2{text-shadow:3px 3px 0 #eef1e8}
+.topnav a{color:#f8f5ec}
+.topnav a:hover{color:#e3cf9c;border-color:#e3cf9c}
+.page-title,h2{text-shadow:3px 3px 0 #cdbf96}
+.wallet-balance strong,.price,.notice,.kicker,.art-badge{background:#e3cf9c}
+.btn-primary{background:#b65d45}
+.btn-primary:hover{background:#c46d55}
+.btn-primary,.btn-primary:hover{color:#fff}
 </style>
 </head>
 <body>
