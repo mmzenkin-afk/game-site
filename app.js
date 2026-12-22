@@ -1198,17 +1198,21 @@
     var status = document.getElementById('gameStatus');
     var overlay = document.getElementById('gameOverlay');
     var reward = caught * SPARK_REWARD;
+    var tooFast = false;
     try {
       var res = await rpc('add_game_reward', { p_caught: caught });
       if (res && res.ok) reward = res.reward;
+      else if (res && res.error === 'too_fast') { reward = 0; tooFast = true; }
       if (state.profile && res && typeof res.balance === 'number') state.profile.balance = res.balance;
     } catch (e) { /* баланс обновим при следующей загрузке */ }
     if (overlay) {
       overlay.hidden = false;
-      overlay.innerHTML = '<div class="game-result"><strong>+' + esc(rub(reward)) + '</strong><span>Поймано искр: ' + caught + '</span></div>'
+      overlay.innerHTML = '<div class="game-result"><strong>+' + esc(rub(reward)) + '</strong><span>Поймано искр: ' + caught + (tooFast ? ' · рано, подожди 15 секунд' : '') + '</span></div>'
         + '<button class="btn btn-primary" type="button" data-action="game-start">Играть ещё</button>';
     }
-    if (status) status.textContent = 'Раунд окончен: поймано ' + caught + ' · начислено +' + rub(reward) + '.';
+    if (status) status.textContent = tooFast
+      ? 'Раунд окончен: поймано ' + caught + ' · награда не начислена — играй не чаще раза в 15 секунд.'
+      : 'Раунд окончен: поймано ' + caught + ' · начислено +' + rub(reward) + '.';
     updateChrome();
   }
 
