@@ -246,6 +246,18 @@
 
   /* ── Работа с Supabase: сессия, REST, Storage ───── */
 
+  // Запрос с ограничением по времени: если сеть «зависла», не ждём вечно, а показываем ошибку.
+  function fetchOnce(url, opts, ms) {
+    opts = opts || {};
+    if (typeof AbortController === 'undefined') return fetch(url, opts);
+    var ctrl = new AbortController();
+    var timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, ms || 12000);
+    var o = {};
+    for (var k in opts) { if (Object.prototype.hasOwnProperty.call(opts, k)) o[k] = opts[k]; }
+    o.signal = ctrl.signal;
+    return fetch(url, o).then(function (r) { clearTimeout(timer); return r; }, function (e) { clearTimeout(timer); throw e; });
+  }
+
   function restHeaders(token, extra) {
     var h = { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + (token || SUPABASE_KEY) };
     if (extra) { for (var k in extra) { if (Object.prototype.hasOwnProperty.call(extra, k)) h[k] = extra[k]; } }
@@ -276,17 +288,18 @@
     if (Date.now() < state.session.expires_at - 60000) return state.session;
     if (!state.session.refresh_token) { clearLocalSession(); return null; }
     try {
-      var res = await fetch(SUPABASE_URL + '/auth/v1/token?grant_type=refresh_token', {
+      var res = await fetchOnce(SUPABASE_URL + '/auth/v1/token?grant_type=refresh_token', {
         method: 'POST',
         headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
         body: JSON.stringify({ refresh_token: state.session.refresh_token })
-      });
-      if (!res.ok) throw new Error('refresh failed');
+      }, 15000);
+      if (res.status === 400 || res.status === 401) { clearLocalSession(); return null; }
+      if (!res.ok) throw new Error('refresh ' + res.status);
       var data = await res.json();
       if (!setSession(data)) throw new Error('refresh bad payload');
       return state.session;
     } catch (e) {
-      clearLocalSession();
+      // Сеть моргнула — не выкидываем пользователя из аккаунта, просто пробуем позже.
       return null;
     }
   }
@@ -294,7 +307,7 @@
   function authErrorText(data, status) {
     var code = (data && (data.error_code || data.code || data.error)) || '';
     var msg = (data && (data.msg || data.error_description || data.message)) || '';
-    if (code === 'invalid_credentials' || /Invalid login credentials/i.test(msg)) return 'Неверная почта или пароль.';
+    if (code === 'invalid_credentials' || /Invalid login credentials/i.test(msg)) return 'Неверная почта или пароль. Проверь, нет ли опечатки в почте (например, лишняя или пропущенная буква) и тот ли пароль ты вводишь — тот же, что при создании аккаунта.';
     if (code === 'email_exists' || code === 'user_already_exists' || /already (been )?registered/i.test(msg)) return 'Такая почта уже зарегистрирована — попробуй войти.';
     if (code === 'weak_password' || /password should be/i.test(msg)) return 'Пароль слишком простой: минимум 6 символов.';
     if (code === 'email_address_invalid' || /invalid.*email/i.test(msg)) return 'Похоже, почта указана неверно.';
@@ -304,12 +317,22 @@
   }
 
   async function loadCatalog() {
-    var res = await fetch(SUPABASE_URL + '/rest/v1/games?select=*&order=created_at.asc', { headers: restHeaders() });
-    if (!res.ok) throw new Error('catalog ' + res.status);
-    var data = await res.json();
-    state.games = Array.isArray(data) ? data : [];
-    state.catalogLoaded = true;
-    state.catalogError = false;
+    var lastErr = null;
+    for (var attempt = 0; attempt < 3; attempt++) {
+      try {
+        var res = await fetchOnce(SUPABASE_URL + '/rest/v1/games?select=*&order=created_at.asc', { headers: restHeaders() }, 12000);
+        if (!res.ok) throw new Error('catalog ' + res.status);
+        var data = await res.json();
+        state.games = Array.isArray(data) ? data : [];
+        state.catalogLoaded = true;
+        state.catalogError = false;
+        return;
+      } catch (e) {
+        lastErr = e;
+        if (attempt < 2) await new Promise(function (r) { setTimeout(r, 700 * (attempt + 1)); });
+      }
+    }
+    throw lastErr || new Error('catalog failed');
   }
 
   async function loadSettings() {
@@ -319,21 +342,21 @@
   async function loadVisitors() {
     if (!state.session) { state.visitors = null; return; }
     try {
-      var res = await rpc('site_stats');
+      var res = await rpc('site_stats', {}, 8000);
       state.visitors = (res && res.ok) ? res : null;
     } catch (e) { state.visitors = null; }
   }
 
   function logEvent(name) {
     if (!state.session) return;
-    rpc('log_event', { p_event: name }).catch(function () {});
+    rpc('log_event', { p_event: name }, 5000).catch(function () {});
   }
 
   async function loadProfile() {
     if (!state.session) { state.profile = null; return; }
     var s = await ensureSession();
     if (!s) { state.profile = null; return; }
-    var res = await fetch(SUPABASE_URL + '/rest/v1/profiles?id=eq.' + encodeURIComponent(s.user.id) + '&select=*', { headers: restHeaders(s.access_token) });
+    var res = await fetchOnce(SUPABASE_URL + '/rest/v1/profiles?id=eq.' + encodeURIComponent(s.user.id) + '&select=*', { headers: restHeaders(s.access_token) }, 12000);
     if (!res.ok) throw new Error('profile ' + res.status);
     var data = await res.json();
     state.profile = (Array.isArray(data) && data.length) ? data[0] : null;
@@ -343,20 +366,20 @@
     if (!state.session) { state.purchases = []; return; }
     var s = await ensureSession();
     if (!s) { state.purchases = []; return; }
-    var res = await fetch(SUPABASE_URL + '/rest/v1/purchases?select=game_id', { headers: restHeaders(s.access_token) });
+    var res = await fetchOnce(SUPABASE_URL + '/rest/v1/purchases?select=game_id', { headers: restHeaders(s.access_token) }, 12000);
     if (!res.ok) throw new Error('purchases ' + res.status);
     var data = await res.json();
     state.purchases = Array.isArray(data) ? data.map(function (r) { return r.game_id; }) : [];
   }
 
-  async function rpc(name, args) {
+  async function rpc(name, args, ms) {
     var s = await ensureSession();
     if (!s) throw new Error('auth');
-    var res = await fetch(SUPABASE_URL + '/rest/v1/rpc/' + name, {
+    var res = await fetchOnce(SUPABASE_URL + '/rest/v1/rpc/' + name, {
       method: 'POST',
       headers: restHeaders(s.access_token, { 'Content-Type': 'application/json' }),
       body: JSON.stringify(args || {})
-    });
+    }, ms || 12000);
     var data = null;
     try { data = await res.json(); } catch (e) {}
     if (!res.ok) throw new Error((data && (data.message || data.msg)) || ('rpc ' + res.status));
@@ -496,7 +519,7 @@
     if (!list) return;
     var notice = document.getElementById('shopNotice');
     if (state.catalogError) {
-      list.innerHTML = '<li class="empty" style="grid-column:1/-1">Не удалось загрузить каталог — проверь интернет и обнови страницу.</li>';
+      list.innerHTML = '<li class="empty" style="grid-column:1/-1">Не удалось загрузить игры — пропал интернет или сервер не ответил. <button class="btn btn-ghost btn-small" type="button" data-action="reload-catalog">Попробовать снова</button></li>';
       return;
     }
     if (!state.catalogLoaded && !state.games.length) {
@@ -591,14 +614,15 @@
     } catch (e) {
       state.catalogError = true;
     }
+    renderAll();
     if (state.session) {
       try {
         await loadProfile();
         await loadPurchases();
       } catch (e) { /* профиль не загрузился — покажем как есть */ }
-      await loadVisitors();
+      renderAll();
+      loadVisitors().then(function () { if (currentView() === 'account') renderAccount(); });
     }
-    renderAll();
   }
 
   /* ── Покупка ────────────────────────────────────── */
@@ -649,6 +673,7 @@
       + '<input id="signupEmail" name="email" type="email" maxlength="80" autocomplete="email" placeholder="name@example.com">'
       + '<label for="signupPass">Пароль</label>'
       + '<input id="signupPass" name="password" type="password" maxlength="72" autocomplete="new-password" placeholder="Минимум 6 символов">'
+      + '<button type="button" class="btn-link show-pass-btn" data-action="toggle-pass" data-target="signupPass">Показать пароль</button>'
       + '<p id="signupError" class="field-error" role="alert" hidden></p>'
       + '<div class="form-actions"><button class="btn btn-primary" type="submit">Создать аккаунт</button></div>'
       + '<p class="field-hint">Почта настоящая? Supabase на бесплатном тарифе умеет слать письма только на ограниченный круг адресов, поэтому подтверждение почты отключено: аккаунт активен сразу.</p>'
@@ -660,6 +685,7 @@
       + '<input id="loginEmail" name="email" type="email" maxlength="80" autocomplete="email" placeholder="name@example.com">'
       + '<label for="loginPass">Пароль</label>'
       + '<input id="loginPass" name="password" type="password" maxlength="72" autocomplete="current-password" placeholder="Твой пароль">'
+      + '<button type="button" class="btn-link show-pass-btn" data-action="toggle-pass" data-target="loginPass">Показать пароль</button>'
       + '<p id="loginError" class="field-error" role="alert" hidden></p>'
       + '<div class="form-actions"><button class="btn btn-primary" type="submit">Войти</button></div>'
       + '</form></section></div>';
@@ -791,32 +817,35 @@
     var name = n.value.replace(/\s+/g, ' ').trim();
     var email = e.value.trim();
     var pass = pw.value;
+    email = email.replace(/\s+/g, '').toLowerCase();
+    e.value = email;
     if (name.length < 2) return setErr('signupError', 'Напиши имя или ник — хотя бы 2 символа.', n);
     if (name.length > 40) return setErr('signupError', 'Имя слишком длинное — до 40 символов.', n);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return setErr('signupError', 'Проверь почту: нужен адрес вида name@example.com.', e);
     if (pass.length < 6) return setErr('signupError', 'Пароль слишком короткий: нужно минимум 6 символов.', pw);
     var btn = document.querySelector('#signupForm button[type=submit]');
-    if (btn) btn.disabled = true;
+    if (btn) { btn.disabled = true; btn.textContent = 'Создаю аккаунт…'; }
     try {
-      var res = await fetch(SUPABASE_URL + '/auth/v1/signup', {
+      var res = await fetchOnce(SUPABASE_URL + '/auth/v1/signup', {
         method: 'POST',
         headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: email, password: pass, data: { name: name } })
-      });
+      }, 20000);
       var data = null;
       try { data = await res.json(); } catch (er) {}
-      if (!res.ok) { if (btn) btn.disabled = false; return setErr('signupError', authErrorText(data, res.status), null); }
+      if (!res.ok) { if (btn) { btn.disabled = false; btn.textContent = 'Создать аккаунт'; } return setErr('signupError', authErrorText(data, res.status), null); }
       if (!data || !data.access_token) {
-        setErr('signupError', 'Аккаунт создан, но войти сразу не вышло — попробуй войти по почте и паролю.', null);
+        if (btn) { btn.disabled = false; btn.textContent = 'Создать аккаунт'; }
+        setErr('signupError', 'Аккаунт создан и сохранён на сервере, но автоматический вход не сработал — зайди по этой же почте и паролю во втором поле «Вход».', null);
         return;
       }
       setSession(data);
-      await refreshData();
+      renderAll();
       toast('Аккаунт создан. Добро пожаловать, ' + name + '!');
-      maybeShowStreak(false);
+      refreshData().then(function () { maybeShowStreak(false); });
     } catch (er) {
-      if (btn) btn.disabled = false;
-      setErr('signupError', 'Нет связи с сервером — проверь интернет и попробуй ещё раз.', null);
+      if (btn) { btn.disabled = false; btn.textContent = 'Создать аккаунт'; }
+      setErr('signupError', 'Сервер не ответил или пропал интернет. Проверь соединение и нажми «Создать аккаунт» ещё раз именно с этой почтой — если аккаунт уже создался, сайт подскажет войти.', null);
     }
   }
 
@@ -826,38 +855,37 @@
     if (!e || !pw) return;
     [e, pw].forEach(function (el) { el.removeAttribute('aria-invalid'); });
     clearErr('loginError');
-    var email = e.value.trim();
+    var email = e.value.replace(/\s+/g, '').toLowerCase();
+    e.value = email;
     var pass = pw.value;
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return setErr('loginError', 'Проверь почту: нужен адрес вида name@example.com.', e);
     if (!pass) return setErr('loginError', 'Введи пароль.', pw);
     var btn = document.querySelector('#loginForm button[type=submit]');
-    if (btn) btn.disabled = true;
+    if (btn) { btn.disabled = true; btn.textContent = 'Вхожу…'; }
     try {
-      var res = await fetch(SUPABASE_URL + '/auth/v1/token?grant_type=password', {
+      var res = await fetchOnce(SUPABASE_URL + '/auth/v1/token?grant_type=password', {
         method: 'POST',
         headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: email, password: pass })
-      });
+      }, 20000);
       var data = null;
       try { data = await res.json(); } catch (er) {}
       if (!res.ok || !setSession(data)) {
-        if (btn) btn.disabled = false;
-        fetch(SUPABASE_URL + '/rest/v1/rpc/log_failed_login', {
+        if (btn) { btn.disabled = false; btn.textContent = 'Войти'; }
+        fetchOnce(SUPABASE_URL + '/rest/v1/rpc/log_failed_login', {
           method: 'POST',
           headers: restHeaders(null, { 'Content-Type': 'application/json' }),
           body: JSON.stringify({ p_email: email })
-        }).catch(function () {});
+        }, 6000).catch(function () {});
         return setErr('loginError', authErrorText(data, res.status), null);
       }
-      await refreshData();
-      logEvent('login');
-      await loadVisitors();
       renderAll();
       toast('С возвращением!');
-      maybeShowStreak(false);
+      logEvent('login');
+      refreshData().then(function () { maybeShowStreak(false); });
     } catch (er) {
-      if (btn) btn.disabled = false;
-      setErr('loginError', 'Нет связи с сервером — проверь интернет и попробуй ещё раз.', null);
+      if (btn) { btn.disabled = false; btn.textContent = 'Войти'; }
+      setErr('loginError', 'Сервер не ответил или пропал интернет — проверь соединение и попробуй войти ещё раз.', null);
     }
   }
 
@@ -1258,6 +1286,14 @@
     else if (action === 'delete-game') deleteGame(id);
     else if (action === 'goto-account') { location.hash = '#account'; }
     else if (action === 'reset-progress') onResetClick();
+    else if (action === 'reload-catalog') { state.catalogError = false; state.catalogLoaded = false; renderShop(); refreshData(); }
+    else if (action === 'toggle-pass') {
+      var inp = document.getElementById(target.getAttribute('data-target'));
+      if (!inp) return;
+      var show = inp.type === 'password';
+      inp.type = show ? 'text' : 'password';
+      target.textContent = show ? 'Скрыть пароль' : 'Показать пароль';
+    }
   });
 
   document.addEventListener('submit', function (e) {
