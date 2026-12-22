@@ -7,15 +7,18 @@
   var TEARDOWN_ID = '11111111-1111-4111-8111-111111111111';
   var SESSION_KEY = 'multitool-platform-session-v1';
   var ROUND_MS = 20000;
-  var SPARK_REWARD = 2;
+  var SPARK_REWARD = 100;
   var MAX_UPLOAD = 45 * 1024 * 1024;
+  // Деньги храним в копейках: 10000 = 100 ₽. Цена игры — от MIN_PRICE до MAX_PRICE.
+  var MIN_PRICE = 10000;
+  var MAX_PRICE = 10000000;
 
   var state = {
     session: null,
     profile: null,
     games: [],
     purchases: [],
-    currency: 'искр',
+    visitors: null,
     catalogLoaded: false,
     catalogError: false,
     storageOk: true
@@ -36,6 +39,34 @@
     if (kind === 'archive') return 'Архив';
     if (kind === 'demo') return 'Демо';
     return 'по ссылке';
+  }
+
+  // 10500 -> «105 ₽», 10550 -> «105,50 ₽»
+  function rub(kop) {
+    var n = Math.round(Number(kop) || 0);
+    var neg = n < 0; n = Math.abs(n);
+    var whole = Math.floor(n / 100);
+    var frac = n % 100;
+    var s = String(whole).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + (frac ? ',' + (frac < 10 ? '0' + frac : frac) : '');
+    return (neg ? '−' : '') + s + ' ₽';
+  }
+
+  // «105» / «105,50» / «105.5» из поля ввода -> копейки; null, если не похоже на деньги
+  function parseRub(text) {
+    var s = String(text == null ? '' : text).replace(/\s+/g, '').replace(',', '.');
+    if (!/^\d+([.]\d{1,2})?$/.test(s)) return null;
+    var parts = s.split('.');
+    var whole = Number(parts[0]);
+    var frac = parts[1] ? Number((parts[1] + '00').slice(0, 2)) : 0;
+    var kop = whole * 100 + frac;
+    return isFinite(kop) ? kop : null;
+  }
+
+  function formatWhen(iso) {
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    var p = function (x) { return x < 10 ? '0' + x : String(x); };
+    return p(d.getDate()) + '.' + p(d.getMonth() + 1) + '.' + d.getFullYear() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
   }
 
   function formatSize(bytes) {
@@ -282,14 +313,20 @@
   }
 
   async function loadSettings() {
-    var res = await fetch(SUPABASE_URL + '/rest/v1/app_settings?select=key,value', { headers: restHeaders() });
-    if (!res.ok) return;
-    var data = await res.json();
-    if (Array.isArray(data)) {
-      for (var i = 0; i < data.length; i++) {
-        if (data[i].key === 'currency' && data[i].value) state.currency = String(data[i].value);
-      }
-    }
+    // Валюта на сайте одна — рубли, поэтому настройки больше не грузим и не даём менять.
+  }
+
+  async function loadVisitors() {
+    if (!state.session) { state.visitors = null; return; }
+    try {
+      var res = await rpc('site_stats');
+      state.visitors = (res && res.ok) ? res : null;
+    } catch (e) { state.visitors = null; }
+  }
+
+  function logEvent(name) {
+    if (!state.session) return;
+    rpc('log_event', { p_event: name }).catch(function () {});
   }
 
   async function loadProfile() {
@@ -394,10 +431,9 @@
   function updateChrome() {
     var bal = state.profile ? state.profile.balance : 0;
     var bc = document.getElementById('balanceChip');
-    if (bc) bc.textContent = String(bal);
-    Array.prototype.forEach.call(document.querySelectorAll('[data-currency]'), function (n) { n.textContent = state.currency; });
+    if (bc) bc.textContent = rub(bal);
     var wb = document.getElementById('walletBalance');
-    if (wb) wb.textContent = String(bal);
+    if (wb) wb.textContent = rub(bal);
     var warn = document.getElementById('storageWarn');
     if (warn) warn.hidden = state.storageOk;
     document.body.classList.toggle('is-guest', !state.session);
@@ -431,7 +467,7 @@
   /* ── Магазин и библиотека ───────────────────────── */
 
   function priceHtml(price) {
-    if (price > 0) return '<span class="price">' + price + ' ' + esc(state.currency) + '</span>';
+    if (price > 0) return '<span class="price">' + esc(rub(price)) + '</span>';
     return '<span class="price is-free">Бесплатно</span>';
   }
 
@@ -475,7 +511,7 @@
       if (isOwned(g.id)) {
         actions = '<span class="owned-tag">В библиотеке</span><a class="btn btn-ghost btn-small" href="#library">Открыть библиотеку</a>';
       } else {
-        var label = g.price > 0 ? ('Купить за ' + g.price + ' ' + esc(state.currency)) : 'Получить бесплатно';
+        var label = g.price > 0 ? ('Купить за ' + esc(rub(g.price))) : 'Получить бесплатно';
         actions = '<button class="btn btn-primary btn-small" type="button" data-action="buy" data-id="' + esc(g.id) + '">' + label + '</button>';
       }
       html += '<li class="card" data-game="' + esc(g.id) + '">'
@@ -560,6 +596,7 @@
         await loadProfile();
         await loadPurchases();
       } catch (e) { /* профиль не загрузился — покажем как есть */ }
+      await loadVisitors();
     }
     renderAll();
   }
@@ -575,7 +612,7 @@
     }
     var my = state.profile ? state.profile.balance : 0;
     if (my < g.price) {
-      showShopNotice('Не хватает ' + (g.price - my) + ' ' + state.currency + ': на балансе ' + my + '. Заработай валюту в разделе «Аккаунт» — там мини-игра и награда за серию входов.');
+      showShopNotice('Не хватает ' + rub(g.price - my) + ': на балансе ' + rub(my) + '. Заработай рубли в разделе «Аккаунт» — там мини-игра и награда за серию входов.');
       return;
     }
     try {
@@ -586,7 +623,7 @@
         renderAll();
         toast(g.price > 0 ? ('«' + g.title + '» куплена — она уже в библиотеке.') : ('«' + g.title + '» добавлена в библиотеку.'));
       } else if (res && res.error === 'insufficient') {
-        showShopNotice('Не хватает ' + res.need + ' ' + state.currency + ': на балансе ' + res.balance + '. Заработай валюту в разделе «Аккаунт» — там мини-игра и награда за серию входов.');
+        showShopNotice('Не хватает ' + rub(res.need) + ': на балансе ' + rub(res.balance) + '. Заработай рубли в разделе «Аккаунт» — там мини-игра и награда за серию входов.');
       } else if (res && res.error === 'owned') {
         await loadPurchases(); renderAll();
       } else {
@@ -628,6 +665,23 @@
       + '</form></section></div>';
   }
 
+  var VISIT_LABELS = { signup: 'Регистрация', login: 'Вход', visit: 'Заход на сайт', failed_login: 'Неудачный вход' };
+
+  function renderVisitors() {
+    if (!state.visitors) return '<p class="panel-text">Журнал загружается… Если он не появился, обнови страницу.</p>';
+    var v = state.visitors;
+    var html = '<p class="panel-text">Зарегистрировано аккаунтов: <strong>' + esc(v.total_profiles) + '</strong> · уникальных пользователей с записями: <strong>' + esc(v.unique_visitors) + '</strong>. Журнал виден всем, кто вошёл на сайт, — для проверки.</p>';
+    var list = v.recent || [];
+    if (!list.length) return html + '<p class="panel-text">Пока никто не заходил.</p>';
+    html += '<ul class="my-games" id="visitsList">';
+    for (var i = 0; i < list.length; i++) {
+      var r = list[i];
+      var who = (r.name && r.email) ? (r.name + ' · ' + r.email) : (r.name || r.email || '—');
+      html += '<li><span><span class="mg-title">' + esc(VISIT_LABELS[r.event] || r.event) + '</span><span class="mg-meta">' + esc(who) + '</span></span><span class="mg-meta">' + esc(formatWhen(r.created_at)) + '</span></li>';
+    }
+    return html + '</ul>';
+  }
+
   function accountHtml() {
     var p = state.profile || { name: state.session.user.email || 'игрок', email: state.session.user.email || '', balance: 0, streak_last: null, streak_count: 0 };
     var bal = state.profile ? state.profile.balance : 0;
@@ -635,7 +689,7 @@
     var info = nextStreak();
     var streakLine;
     if (info.already) streakLine = 'Серия входов: ' + p.streak_count + ' дн. подряд · награда за сегодня уже получена';
-    else streakLine = 'Награда за вход сегодня: +' + info.reward + ' ' + esc(state.currency) + ' · серия станет ' + info.count + ' дн.';
+    else streakLine = 'Награда за вход сегодня: +' + esc(rub(info.reward)) + ' · серия станет ' + info.count + ' дн.';
     var mine = state.games.filter(isMine).sort(function (a, b) { return String(b.created_at).localeCompare(String(a.created_at)); });
     var gamesHtml = '';
     if (!mine.length) {
@@ -644,11 +698,12 @@
       for (var i = 0; i < mine.length; i++) {
         var g = mine[i];
         gamesHtml += '<li data-game="' + esc(g.id) + '"><span><span class="mg-title">' + esc(g.title) + '</span><span class="mg-meta">'
-          + (g.price > 0 ? (g.price + ' ' + esc(state.currency)) : 'бесплатно') + ' · ' + esc(kindLabel(gameKind(g)))
+          + (g.price > 0 ? esc(rub(g.price)) : 'бесплатно') + ' · ' + esc(kindLabel(gameKind(g)))
           + '</span></span>'
           + '<button class="btn-link" type="button" data-action="delete-game" data-id="' + esc(g.id) + '">Убрать из магазина</button></li>';
       }
     }
+    var visitorsHtml = renderVisitors();
     var gd = !!(typeof google !== 'undefined' && google.accounts && google.accounts.id);
     var googleHtml = gd
       ? '<div id="g_id_onload" data-client_id="' + esc(window.__GOOGLE_CLIENT_ID || '') + '" data-callback="onGoogleCredential"></div><div class="g_id_signin" data-type="standard"></div>'
@@ -662,18 +717,15 @@
       + '<div class="account-head"><span class="avatar" aria-hidden="true">' + initial + '</span>'
       + '<div><h2 id="accName">' + esc(p.name) + '</h2><p class="panel-text" id="accMeta">' + esc(p.email || '') + '</p></div>'
       + '<button class="btn-link" type="button" data-action="logout">Выйти</button></div>'
-      + '<div class="wallet-balance"><span class="wallet-label">Баланс</span><strong id="walletBalance">' + bal + '</strong><span data-currency>' + esc(state.currency) + '</span></div>'
+      + '<div class="wallet-balance"><span class="wallet-label">Баланс</span><strong id="walletBalance">' + esc(rub(bal)) + '</strong></div>'
       + '<p class="streak-line" id="streakLine">' + streakLine + '</p>'
       + (info.already ? '' : '<button class="btn btn-ghost btn-small" type="button" data-action="open-streak">Забрать награду за вход</button>')
       + '</section>'
-      + '<section class="panel"><h2>Название валюты</h2>'
-      + '<p class="panel-text">Общее для всего сайта: что изменишь — то увидят все. Удобнее в форме родительного падежа: «монет», «кредитов».</p>'
-      + '<form id="currencyForm" novalidate><label for="currencyInput">Валюта (форма «10 …»)</label>'
-      + '<div class="inline-row"><input id="currencyInput" type="text" maxlength="24" autocomplete="off" value="' + esc(state.currency) + '"><button class="btn btn-primary btn-small" type="submit">Сохранить</button></div>'
-      + '<p id="currencyError" class="field-error" role="alert" hidden></p></form>'
+      + '<section class="panel"><h2>Рубли</h2>'
+      + '<p class="panel-text">Валюта на сайте одна — <strong>рубли</strong>, менять её нельзя. Копить их можно в мини-игре и за ежедневный вход, а тратить — на игры в магазине. Выложить свою игру можно от 100 ₽.</p>'
       + '</section></div>'
       + '<section class="panel"><h2>Мини-игра «Ловец искр»</h2>'
-      + '<p class="panel-text">Искры падают сверху — успей кликнуть или тапнуть по каждой. Раунд длится 20 секунд, каждая пойманная искра приносит +' + SPARK_REWARD + ' ' + esc(state.currency) + ', награду начисляет сервер. Кнопки и Enter тоже работают.</p>'
+      + '<p class="panel-text">Искры падают сверху — успей кликнуть или тапнуть по каждой. Раунд длится 20 секунд, каждая пойманная искра приносит +' + rub(SPARK_REWARD) + ', награду начисляет сервер. Кнопки и Enter тоже работают.</p>'
       + '<div class="game-stage" id="sparkStage">'
       + '<div class="game-overlay" id="gameOverlay"><button class="btn btn-primary" type="button" data-action="game-start">Начать раунд</button></div>'
       + '</div>'
@@ -692,12 +744,14 @@
         + '<p id="pubFileHint" class="field-hint">Файл загружается на общий сервер (до 45 МБ) — его смогут скачать все посетители с любого устройства. HTML-игра сразу откроется в браузере по кнопке «Играть в браузере», а APK можно будет скачать и установить на телефон с Android.</p>'
       + '<label for="pubUrl">… или ссылка на скачивание</label>'
       + '<input id="pubUrl" type="url" maxlength="300" placeholder="https://…" inputmode="url" autocomplete="url">'
-      + '<label for="pubPrice">Цена (0 — бесплатно)</label>'
-      + '<input id="pubPrice" type="number" min="0" max="10000" step="1" value="0" inputmode="numeric">'
+      + '<label for="pubPrice">Цена в рублях (от 100 ₽)</label>'
+      + '<input id="pubPrice" type="text" inputmode="decimal" autocomplete="off" placeholder="Например, 100" aria-describedby="pubPriceHint">'
+      + '<p id="pubPriceHint" class="field-hint">Минимальная цена — 100 ₽. Бесплатно выложить нельзя: минимальная игра — 100 ₽.</p>'
       + '<p id="publishError" class="field-error" role="alert" hidden></p>'
       + '<div class="form-actions"><button class="btn btn-primary" type="submit">Выложить в магазин</button></div>'
       + '</form></section>'
       + '<section class="panel"><h2>Мои игры в магазине</h2><ul class="my-games" id="myGamesList">' + gamesHtml + '</ul></section>'
+      + '<section class="panel"><h2>Посетители сайта</h2>' + visitorsHtml + '</section>'
       + '<section class="panel"><h2>Вход через Google</h2>' + googleHtml + '</section>';
   }
 
@@ -786,8 +840,19 @@
       });
       var data = null;
       try { data = await res.json(); } catch (er) {}
-      if (!res.ok || !setSession(data)) { if (btn) btn.disabled = false; return setErr('loginError', authErrorText(data, res.status), null); }
+      if (!res.ok || !setSession(data)) {
+        if (btn) btn.disabled = false;
+        fetch(SUPABASE_URL + '/rest/v1/rpc/log_failed_login', {
+          method: 'POST',
+          headers: restHeaders(null, { 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ p_email: email })
+        }).catch(function () {});
+        return setErr('loginError', authErrorText(data, res.status), null);
+      }
       await refreshData();
+      logEvent('login');
+      await loadVisitors();
+      renderAll();
       toast('С возвращением!');
       maybeShowStreak(false);
     } catch (er) {
@@ -798,34 +863,10 @@
 
   function logout() {
     clearLocalSession();
+    state.visitors = null;
     try { localStorage.removeItem('multitool-local-backup-v1'); } catch (e) {}
     renderAll();
     toast('Ты вышла из аккаунта. Данные аккаунта хранятся на сервере — войти можно на любом устройстве.');
-  }
-
-  async function handleCurrency() {
-    var input = document.getElementById('currencyInput');
-    if (!input) return;
-    input.removeAttribute('aria-invalid');
-    clearErr('currencyError');
-    var v = input.value.replace(/\s+/g, ' ').trim();
-    if (v.length < 1) return setErr('currencyError', 'Напиши слово для валюты — например, «монет».', input);
-    if (v.length > 24) return setErr('currencyError', 'Слишком длинное название — до 24 символов.', input);
-    var s = await ensureSession();
-    if (!s) return setErr('currencyError', 'Сессия истекла — войди заново.', null);
-    try {
-      var res = await fetch(SUPABASE_URL + '/rest/v1/app_settings?key=eq.currency', {
-        method: 'PATCH',
-        headers: restHeaders(s.access_token, { 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ value: v })
-      });
-      if (!res.ok) throw new Error('patch ' + res.status);
-      state.currency = v;
-      renderAll();
-      toast('Название валюты сохранено: 10 ' + v + '. Его увидят все.');
-    } catch (e) {
-      setErr('currencyError', 'Не получилось сохранить — проверь интернет и попробуй ещё раз.', null);
-    }
   }
 
   async function handlePublish() {
@@ -841,11 +882,13 @@
     var file = pickedFile;
     var url = parseHttpUrl(uEl.value);
     var priceRaw = String(pEl.value).trim();
-    var price = Number(priceRaw);
+    var price = parseRub(priceRaw);
     if (title.length < 2) return setErr('publishError', 'Напиши название игры — хотя бы 2 символа.', tEl);
     if (title.length > 60) return setErr('publishError', 'Название слишком длинное — до 60 символов.', tEl);
     if (desc.length > 200) return setErr('publishError', 'Описание слишком длинное — до 200 символов.', dEl);
-    if (priceRaw === '' || !isFinite(price) || Math.floor(price) !== price || price < 0 || price > 10000) return setErr('publishError', 'Цена — целое число от 0 до 10 000. 0 значит «бесплатно».', pEl);
+    if (price === null || price < MIN_PRICE || price > MAX_PRICE) {
+      return setErr('publishError', 'Минимальная цена игры — 100 ₽. Впиши цену в рублях числом, например 100 или 250 (максимум 100 000 ₽).', pEl);
+    }
     if (!file && !url) {
       return setErr('publishError', String(uEl.value).trim() !== ''
         ? 'Ссылка должна начинаться с http:// или https:// и вести на сайт — например, https://example.com/igra.zip'
@@ -1013,7 +1056,7 @@
     var last = p.streak_last || '';
     if (last === today) return { already: true, count: p.streak_count || 0, reward: 0 };
     var count = last === mskDate(1) ? (p.streak_count || 0) + 1 : 1;
-    return { already: false, count: count, reward: Math.min(10 + (count - 1) * 5, 40) };
+    return { already: false, count: count, reward: Math.min(10 + (count - 1) * 5, 40) * 100 };
   }
 
   function maybeShowStreak(force) {
@@ -1029,7 +1072,7 @@
     var modal = document.getElementById('streakModal');
     if (!dayEl || !amountEl || !textEl || !modal) return;
     dayEl.textContent = String(info.count);
-    amountEl.textContent = String(info.reward);
+    amountEl.textContent = rub(info.reward);
     textEl.textContent = info.count <= 1
       ? 'Сегодня первый день серии. Заходи на сайт каждый день — награда будет расти.'
       : 'Ты заходишь ' + info.count + '-й день подряд. Награда растёт с каждым днём серии — не прерывай её!';
@@ -1052,7 +1095,7 @@
       if (res && res.ok) {
         await loadProfile();
         renderAll();
-        toast('Награда за вход получена: +' + res.reward + ' ' + state.currency + '. Серия — ' + res.count + ' дн.');
+        toast('Награда за вход получена: +' + rub(res.reward) + '. Серия — ' + res.count + ' дн.');
       } else if (res && res.already) {
         await loadProfile();
         renderAll();
@@ -1162,10 +1205,10 @@
     } catch (e) { /* баланс обновим при следующей загрузке */ }
     if (overlay) {
       overlay.hidden = false;
-      overlay.innerHTML = '<div class="game-result"><strong>+' + reward + ' ' + esc(state.currency) + '</strong><span>Поймано искр: ' + caught + '</span></div>'
+      overlay.innerHTML = '<div class="game-result"><strong>+' + esc(rub(reward)) + '</strong><span>Поймано искр: ' + caught + '</span></div>'
         + '<button class="btn btn-primary" type="button" data-action="game-start">Играть ещё</button>';
     }
-    if (status) status.textContent = 'Раунд окончен: поймано ' + caught + ' · начислено +' + reward + ' ' + state.currency + '.';
+    if (status) status.textContent = 'Раунд окончен: поймано ' + caught + ' · начислено +' + rub(reward) + '.';
     updateChrome();
   }
 
@@ -1219,7 +1262,6 @@
     if (f.id === 'signupForm') { e.preventDefault(); handleSignup(); }
     else if (f.id === 'loginForm') { e.preventDefault(); handleLogin(); }
     else if (f.id === 'publishForm') { e.preventDefault(); handlePublish(); }
-    else if (f.id === 'currencyForm') { e.preventDefault(); handleCurrency(); }
   });
 
   document.addEventListener('keydown', function (e) {
@@ -1241,7 +1283,6 @@
     if (t.id === 'signupName' || t.id === 'signupEmail' || t.id === 'signupPass') errId = 'signupError';
     else if (t.id === 'loginEmail' || t.id === 'loginPass') errId = 'loginError';
     else if (t.id === 'pubTitle' || t.id === 'pubDesc' || t.id === 'pubUrl' || t.id === 'pubPrice') errId = 'publishError';
-    else if (t.id === 'currencyInput') errId = 'currencyError';
     if (!errId) return;
     t.removeAttribute('aria-invalid');
     clearErr(errId);
@@ -1268,5 +1309,8 @@
   loadStoredSession();
   renderView();
   updateChrome();
-  refreshData().then(function () { maybeShowStreak(false); });
+  refreshData().then(function () {
+    if (state.session) logEvent('visit');
+    maybeShowStreak(false);
+  });
 })();
