@@ -580,7 +580,7 @@
     }
     list.innerHTML = html;
     if (empty) {
-      empty.innerHTML = 'В библиотеке пока пусто. Загляни в магазин — и начни с мини-игры в разделе «Аккаунт», чтобы накопить валюту.';
+      empty.innerHTML = 'В библиотеке пока пусто. Загляни в магазин — и начни с мини-игры в разделе «Аккаунт», чтобы накопить рубли.';
       empty.hidden = count !== 0;
     }
   }
@@ -639,7 +639,7 @@
   function signupHtml() {
     return ''
       + '<div class="view-head"><div><h1 class="page-title" id="accountTitle">Аккаунт</h1>'
-      + '<p class="page-lead">Создай аккаунт или войди, чтобы копить валюту, покупать игры и выкладывать собственные — их увидят все посетители сайта.</p></div></div>'
+      + '<p class="page-lead">Создай аккаунт или войди, чтобы копить рубли, покупать игры и выкладывать собственные — их увидят все посетители сайта.</p></div></div>'
       + '<div class="account-grid">'
       + '<section class="panel"><h2>Регистрация</h2>'
       + '<form id="signupForm" novalidate>'
